@@ -1,0 +1,82 @@
+/* Verbatim tokens. Generated from tokens.json; edit that file, not this one. */
+:root, [data-theme="light"] {
+  --ground: #f4f4f4;
+  --surface: #ffffff;
+  --surface-sunk: #fafafa;
+  --ink: #171717;
+  --ink-strong: #09090b;
+  --on-ink: #ffffff;
+  --ink-muted: #52525c;
+  --ink-faint: #6a6a74;
+  --line: #e5e5e5;
+  --line-strong: #d4d4d4;
+  --accent: #4189d6;
+  --accent-ink: #1f5fa8;
+  --accent-soft: #e8f1fb;
+  --highlight: #d6e6f8;
+  --warn: #8a5200;
+  --warn-soft: #fbf0dc;
+  --fail: #b3261e;
+  --fail-soft: #fbe9e7;
+  color-scheme: light;
+}
+[data-theme="dark"] {
+  --ground: #1c1c1c;
+  --surface: #262626;
+  --surface-sunk: #171717;
+  --ink: #fafafa;
+  --ink-strong: #ffffff;
+  --on-ink: #09090b;
+  --ink-muted: #a1a1a1;
+  --ink-faint: #9f9fa9;
+  --line: rgba(255, 255, 255, 0.1);
+  --line-strong: #52525c;
+  --accent: #7cade4;
+  --accent-ink: #9cc3ee;
+  --accent-soft: #1b2a3d;
+  --highlight: #23405f;
+  --warn: #e2a644;
+  --warn-soft: #33270f;
+  --fail: #f0918a;
+  --fail-soft: #3a1c1a;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --ground: #1c1c1c;
+    --surface: #262626;
+    --surface-sunk: #171717;
+    --ink: #fafafa;
+    --ink-strong: #ffffff;
+    --on-ink: #09090b;
+    --ink-muted: #a1a1a1;
+    --ink-faint: #9f9fa9;
+    --line: rgba(255, 255, 255, 0.1);
+    --line-strong: #52525c;
+    --accent: #7cade4;
+    --accent-ink: #9cc3ee;
+    --accent-soft: #1b2a3d;
+    --highlight: #23405f;
+    --warn: #e2a644;
+    --warn-soft: #33270f;
+    --fail: #f0918a;
+    --fail-soft: #3a1c1a;
+    color-scheme: dark;
+  }
+}
+:root {
+  --space-2xs: 4px;
+  --space-xs: 8px;
+  --space-sm: 12px;
+  --space-md: 16px;
+  --space-lg: 24px;
+  --space-xl: 32px;
+  --space-2xl: 48px;
+  --space-3xl: 64px;
+  --radius-none: 0px;
+  --radius-sm: 6px;
+  --radius-md: 12px;
+  --radius-pill: 9999px;
+  --font-sans: "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, Menlo, monospace;
+}
