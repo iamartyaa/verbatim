@@ -1,3 +1,4 @@
+import { findEvidence } from "./evidence.js";
 import type { CheckedValue, PreviousValue, ResolvedValue } from "./types.js";
 
 /**
@@ -19,9 +20,44 @@ import type { CheckedValue, PreviousValue, ResolvedValue } from "./types.js";
  * never as a reviewer corrected them. Output keeps the order of `checked`.
  */
 export function carryOver(
-  _previous: PreviousValue[] | null,
-  _checked: CheckedValue[],
-  _newText: string,
+  previous: PreviousValue[] | null,
+  checked: CheckedValue[],
+  newText: string,
 ): ResolvedValue[] {
-  throw new Error("not implemented");
+  return checked.map((value): ResolvedValue => {
+    const p = previous?.find((x) => x.field === value.field);
+    if (!p) {
+      return {
+        ...value,
+        change: "new",
+        previousValueId: null,
+        carriedReview: null,
+      };
+    }
+
+    // The OLD quote is searched in the new text, not the model's new quote: the model may
+    // pick a different sentence this time, and that alone must not look like a change.
+    const located =
+      p.evidence === null ? null : findEvidence(p.evidence, newText);
+    if (located && value.value !== null && value.value === p.value) {
+      return {
+        ...value,
+        evidence: located.text,
+        evidenceStart: located.start,
+        evidenceEnd: located.end,
+        change: "unchanged",
+        previousValueId: p.id,
+        carriedReview: p.review,
+      };
+    }
+
+    // Gap to gap is unchanged, but nothing is carried: no evidence, no carry-over (B5).
+    const bothGaps = p.value === null && value.value === null;
+    return {
+      ...value,
+      change: bothGaps ? "unchanged" : "changed",
+      previousValueId: p.id,
+      carriedReview: null,
+    };
+  });
 }

@@ -1,4 +1,10 @@
-import type { CheckedValue, ExpectedField, ExtractionOutput } from "./types.js";
+import { findEvidence } from "./evidence.js";
+import type {
+  CheckedValue,
+  ExpectedField,
+  ExtractionOutput,
+  FieldType,
+} from "./types.js";
 
 /**
  * Turns the LLM's answer into one CheckedValue per expected field, in the order of `expected`.
@@ -19,9 +25,70 @@ import type { CheckedValue, ExpectedField, ExtractionOutput } from "./types.js";
  * (see findEvidence), not the model's copy, and the value is stored trimmed.
  */
 export function checkExtraction(
-  _expected: ExpectedField[],
-  _output: ExtractionOutput,
-  _documentText: string,
+  expected: ExpectedField[],
+  output: ExtractionOutput,
+  documentText: string,
 ): CheckedValue[] {
-  throw new Error("not implemented");
+  // Walking `expected` (not the output) gives the order and drops fields nobody asked for.
+  return expected.map(({ field, type }) => {
+    const gap = (gapReason: string): CheckedValue => ({
+      field,
+      fieldType: type,
+      value: null,
+      evidence: null,
+      evidenceStart: null,
+      evidenceEnd: null,
+      gapReason,
+    });
+
+    // If the model repeats a field, the first answer wins.
+    const answer = output.fields.find((f) => f.field === field);
+    if (!answer) return gap("The model did not return this field.");
+    if (answer.value === null) {
+      return gap(answer.reason?.trim() || "The model gave no reason.");
+    }
+    const value = answer.value.trim();
+    if (!fitsType(value, type)) {
+      return gap(
+        `The model returned "${answer.value}", which is not a valid ${type}.`,
+      );
+    }
+    const match =
+      answer.evidence === null
+        ? null
+        : findEvidence(answer.evidence, documentText);
+    if (!match) return gap("The quote was not found in the document text.");
+
+    return {
+      field,
+      fieldType: type,
+      value,
+      evidence: match.text,
+      evidenceStart: match.start,
+      evidenceEnd: match.end,
+      gapReason: null,
+    };
+  });
+}
+
+function fitsType(value: string, type: FieldType): boolean {
+  switch (type) {
+    case "string":
+      return value.length > 0;
+    case "date": {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+      // Date rolls 2025-02-30 over to March 2, so a round trip back to the same text
+      // is what proves the day exists.
+      const date = new Date(`${value}T00:00:00Z`);
+      return (
+        !Number.isNaN(date.getTime()) &&
+        date.toISOString().slice(0, 10) === value
+      );
+    }
+    // Plain digits only: no "$", "%" or thousands commas, so the stored form is one shape.
+    case "money":
+    case "percent":
+    case "number":
+      return /^-?\d+(\.\d+)?$/.test(value);
+  }
 }
