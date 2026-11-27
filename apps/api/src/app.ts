@@ -21,6 +21,7 @@ import {
 } from "@verbatim/db";
 import { Queue } from "bullmq";
 import Fastify, { type FastifyBaseLogger, type FastifyRequest } from "fastify";
+import { Redis } from "ioredis";
 
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 // The doorbell may take this long at most. The row is already safe in Postgres.
@@ -85,6 +86,8 @@ async function readUpload(request: FastifyRequest) {
 /**
  * Rings the doorbell, but never fails or slows the request: the version is committed as
  * queued, and the worker's sweeper rings again within seconds if this one is lost.
+ * Callers do not await it. With Redis down, BullMQ's add() waits for a connection, and
+ * the upload must answer at once either way; the timer only turns that wait into a log line.
  */
 async function ringSafely(
   ring: Deps["ring"],
@@ -124,16 +127,17 @@ export function buildApp({
 
   // Made on the first ring, not here, so building the app (and every test) never touches Redis.
   let queue: Queue<ExtractJob> | undefined;
+  let redis: Redis | undefined;
   const ring = (versionId: string) => {
     if (!queue) {
-      queue = new Queue<ExtractJob>(EXTRACT_QUEUE, {
-        connection: {
-          url: process.env.REDIS_URL,
-          // BullMQ's advice for producers: with Redis down, add() fails at once
-          // instead of waiting in memory for a reconnect.
-          enableOfflineQueue: false,
-        },
+      // Our own client, the same way the worker builds its queue, so both ends of the
+      // doorbell connect to Redis in one way. enableOfflineQueue false is BullMQ's advice
+      // for producers: with Redis down, commands fail instead of piling up in memory.
+      redis = new Redis(process.env.REDIS_URL ?? "redis://localhost:6379", {
+        enableOfflineQueue: false,
       });
+      redis.on("error", (error) => app.log.warn({ err: error }, "Redis error"));
+      queue = new Queue<ExtractJob>(EXTRACT_QUEUE, { connection: redis });
       // Without a listener an 'error' event crashes the process. A lost ring is not worth that.
       queue.on("error", (error) => app.log.warn({ err: error }, "Redis error"));
     }
@@ -159,6 +163,8 @@ export function buildApp({
     // A queue that never connected can throw on close; that must not skip the pool.
     try {
       await queue?.close();
+      // BullMQ does not close a client it was handed.
+      redis?.disconnect();
     } catch (error) {
       app.log.warn({ err: error }, "Queue did not close cleanly");
     }
@@ -181,7 +187,7 @@ export function buildApp({
     }
     const title = fields.title?.trim() || path.parse(upload.fileName).name;
     const created = await d.createDocument({ type, title, ...upload });
-    await ringSafely(d.ring, created.versionId, request.log);
+    void ringSafely(d.ring, created.versionId, request.log);
     // 202: stored and queued, not extracted yet.
     return reply.code(202).send(await d.getDocument(created.documentId));
   });
@@ -192,7 +198,7 @@ export function buildApp({
       const { upload } = await readUpload(request);
       const created = await d.createVersion(request.params.id, upload);
       if (!created) throw httpError(404, "No such document.");
-      await ringSafely(d.ring, created.versionId, request.log);
+      void ringSafely(d.ring, created.versionId, request.log);
       return reply
         .code(202)
         .send(await d.getDocument(request.params.id, created.version));
@@ -248,7 +254,7 @@ export function buildApp({
       if (result === "not_failed") {
         throw httpError(409, "Only a failed document can be retried.");
       }
-      await ringSafely(d.ring, result.versionId, request.log);
+      void ringSafely(d.ring, result.versionId, request.log);
       return reply.code(202).send(await d.getDocument(request.params.id));
     },
   );

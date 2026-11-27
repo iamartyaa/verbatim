@@ -519,7 +519,12 @@ function ValueRow(props: {
               type="button"
               className={approveClass}
               disabled={props.saving}
-              onClick={props.onApprove}
+              // Approve moves the selection to the next pending value. Without this the
+              // click would bubble to the row and select the approved one again.
+              onClick={(e) => {
+                e.stopPropagation();
+                props.onApprove();
+              }}
             >
               {gap ? "Confirm missing" : "Approve"}
               {selected && <span className="vb-kbd">A</span>}

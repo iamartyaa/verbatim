@@ -51,7 +51,7 @@ Five tables. Names are Prisma models; columns are snake_case in SQL.
 
 **DocumentVersion** — `id` uuid PK, `document_id` FK, `version` int, `file_name` text, `file_bytes` bytea, `sha256` text, `parsed_text` text null, `status` enum (`queued`, `extracting`, `extracted`, `failed`), `attempts` int default 0, `lease_expires_at` timestamptz null, `error` text null, `created_at`, `extracted_at` null. Unique (`document_id`, `version`).
 
-**ExtractionAttempt** — `id` uuid PK, `version_id` FK, `attempt` int, `model` text, `prompt` text, `raw_response` text null, `error` text null, `started_at`, `finished_at` null. Unique (`version_id`, `attempt`). One row per try; never updated after it finishes.
+**ExtractionAttempt** — `id` uuid PK, `version_id` FK, `attempt` int, `model` text, `prompt` text, `raw_response` text null, `error` text null, `started_at`, `finished_at` null. Unique (`version_id`, `attempt`). One row per try, written when the try ends and never updated. `attempt` is the next free number for that version, not the version's `attempts` counter: Retry resets that counter to 0, and the log must keep every try.
 
 **ExtractedValue** — `id` uuid PK, `version_id` FK, `field` text, `field_type` text, `value` text null, `evidence` text null, `evidence_start` int null, `evidence_end` int null, `gap_reason` text null, `change` enum (`new`, `unchanged`, `changed`), `previous_value_id` uuid null (self FK). Unique (`version_id`, `field`). A gap is `value` null with a `gap_reason`. Rows are never updated.
 
