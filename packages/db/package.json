@@ -12,7 +12,8 @@
     "build": "prisma generate && tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "lint": "biome check .",
-    "test": "vitest run"
+    "test": "vitest run src",
+    "test:int": "vitest run int --no-file-parallelism"
   },
   "dependencies": {
     "@prisma/adapter-pg": "7.10.1",
