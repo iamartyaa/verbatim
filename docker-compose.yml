@@ -1,5 +1,6 @@
 # `docker compose up` needs no .env file. Containers reach each other by service
-# name, so their URLs are fixed here; .env only carries the LLM key.
+# name, so their URLs are fixed here; .env only carries the LLM key and options.
+# Every optional variable has a default after ":-", so a missing .env changes nothing.
 
 services:
   postgres:
@@ -51,10 +52,78 @@ services:
     ports:
       - "${API_PORT:-3000}:3000"
     # Waits for migrate to exit with 0, so the tables and the seed always exist first.
+    # Redis healthy too, so the first upload's doorbell is not lost to a slow start
+    # (the sweeper would ring it again anyway, ten seconds later).
     depends_on:
       migrate:
         condition: service_completed_successfully
+      redis:
+        condition: service_healthy
     restart: unless-stopped
+
+  worker:
+    build:
+      context: .
+      target: worker
+    environment:
+      DATABASE_URL: postgresql://verbatim:verbatim@postgres:5432/verbatim
+      REDIS_URL: redis://redis:6379
+      # Read from the shell or from .env. Empty means "No API key set": the
+      # seeded documents show failed until a key is added and Retry is pressed.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-opus-5-5}
+      # `fake` swaps in the scripted LLM: no key, no cost. For demos and scripts/e2e.mjs.
+      LLM_MODE: ${LLM_MODE:-anthropic}
+      # Knobs for the fake LLM only; scripts/e2e.mjs sets them to stage failures.
+      FAKE_LLM_DELAY_MS: ${FAKE_LLM_DELAY_MS:-0}
+      FAKE_LLM_FAIL: ${FAKE_LLM_FAIL:-}
+      FAKE_LLM_BAD_QUOTE: ${FAKE_LLM_BAD_QUOTE:-}
+      # The lease must outlast one LLM call (60 s limit); e2e shortens both to recover fast.
+      LEASE_SECONDS: ${LEASE_SECONDS:-90}
+      SWEEP_SECONDS: ${SWEEP_SECONDS:-10}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  web:
+    build:
+      context: .
+      target: web
+    ports:
+      - "${WEB_PORT:-8080}:80"
+    # nginx looks up the name "api" when it starts, so the api container must exist first.
+    depends_on:
+      - api
+    restart: unless-stopped
+
+  # Integration tests. Only started by `docker compose --profile test run --rm tests`,
+  # never by a plain `docker compose up`.
+  tests:
+    profiles: ["test"]
+    build:
+      context: .
+      # The full workspace with dev dependencies and test files, already built.
+      target: build
+    environment:
+      # A separate database: the tests truncate their tables, and must never touch the seeded data.
+      DATABASE_URL: postgresql://verbatim:verbatim@postgres:5432/verbatim_test
+      # Redis database 1, so test jobs never mix with the real queue in database 0.
+      REDIS_URL: redis://redis:6379/1
+    # `prisma migrate deploy` creates the database when it does not exist (Prisma CLI
+    # reference), so the first run needs no CREATE DATABASE step.
+    # --concurrency=1: both packages truncate the same tables, so they take turns.
+    command:
+      - sh
+      - -c
+      - cd packages/db && ./node_modules/.bin/prisma migrate deploy && cd /app && pnpm turbo run test:int --concurrency=1
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
 
 volumes:
   pgdata:

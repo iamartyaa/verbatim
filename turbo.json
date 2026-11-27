@@ -17,6 +17,11 @@
     "test": {
       "dependsOn": ["build"]
     },
+    "test:int": {
+      "dependsOn": ["build"],
+      "cache": false,
+      "passThroughEnv": ["DATABASE_URL", "REDIS_URL"]
+    },
     "lint": {}
   }
 }

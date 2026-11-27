@@ -13,5 +13,5 @@ packages/db/src/generated
 # vitest reporter output
 .vitest
 
-# written by scripts/verify.ps1
+# written by scripts/e2e.mjs
 verify-report.txt

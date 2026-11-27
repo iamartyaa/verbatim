@@ -13,10 +13,12 @@ Verbatim is a take-home assignment with a fixed design and a hard deadline. Read
 pnpm install
 pnpm turbo run build lint typecheck test   # must pass before any commit
 pnpm format                                # biome, writes fixes
-docker compose up                          # the real check for every block
+docker compose up                          # the stack; LLM_MODE=fake for no key
+node scripts/e2e.mjs                       # the end-to-end check, fake LLM, writes verify-report.txt
+docker compose --profile test run --rm tests   # integration tests (test:int) only
 ```
 
-Tests that need Postgres and Redis run against the compose services.
+Tests that need Postgres and Redis run against the compose services, on the `verbatim_test` database and Redis database 1.
 
 ## How to work
 

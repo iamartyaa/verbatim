@@ -10,15 +10,15 @@ The work is built in blocks. This table is updated as each block lands and is re
 
 | Block | What | State |
 | --- | --- | --- |
-| 1 | Monorepo, schema, migration, seed, compose, `GET /documents` | Done. `scripts\verify.ps1` passes on Docker Desktop: clean build, seed, second seed, restart. |
-| 2 | Upload, queue, claim, sweeper, failure and retry | Not started |
-| 3 | PDF parsing, LLM extraction, evidence check | Not started |
-| 4 | Reviews, progress, carry-over between versions | Not started |
-| 5 | Review screen | Not started |
+| 1 | Monorepo, schema, migration, seed, compose, `GET /documents` | Done. The block 1 check script (since replaced by `scripts/e2e.mjs`) passed on Docker Desktop: clean build, seed, second seed, restart. |
+| 2 | Upload, queue, claim, sweeper, failure and retry | Built; awaiting the Docker end-to-end run |
+| 3 | PDF parsing, LLM extraction, evidence check | Built; awaiting the Docker end-to-end run |
+| 4 | Reviews, progress, carry-over between versions | Built; awaiting the Docker end-to-end run |
+| 5 | Review screen | Built; awaiting the Docker end-to-end run |
 
 Block 1 check, 27 November 2026, from a fresh clone on Windows 11 with Docker Desktop (engine 29.9, compose v5.7):
 
-- `scripts\verify.ps1`: all 27 checks pass. Three documents seeded as version 1 `queued` with the manifest ids, the invoice's version 2 not seeded, a second seed adds nothing, and `docker compose restart` loses nothing.
+- The block 1 check script: all 27 checks pass. Three documents seeded as version 1 `queued` with the manifest ids, the invoice's version 2 not seeded, a second seed adds nothing, and `docker compose restart` loses nothing.
 - `pnpm turbo run lint typecheck test`, run inside the built image: 20 of 20 tasks pass, 5 tests in `db` and `api`.
 - `GET /health` and `GET /documents` answer. Every other route is 404 until its block lands, and there is no screen until block 5.
 - Known gap: `core`, `worker` and `web` run `vitest --passWithNoTests` with no test files yet. Their tests come with blocks 2 to 5.
@@ -32,19 +32,32 @@ cp .env.example .env   # then type your Anthropic key into .env
 docker compose up
 ```
 
-This starts Postgres and Redis, applies the migrations, seeds version 1 of the three sample documents from `fixtures/`, and starts the API.
+This starts Postgres, Redis, the migrations and seed, the API, the worker and the review screen. Open `http://localhost:8080`. The three sample documents are already there; click the invoice first, check each value against its highlighted quote, and approve or correct it. Then upload `fixtures/documents/invoice-001.v2.pdf` as a new version of it and see which reviews carry over.
 
-What to try first, today:
+With no key in `.env`, the seeded documents show `failed` with "No API key set". Add the key, run `docker compose up -d worker` so it reads the key, and press Retry.
+
+To try it with no key and no cost, use the scripted fake LLM instead:
 
 ```sh
-curl localhost:3000/documents
+LLM_MODE=fake docker compose up              # macOS, Linux, Git Bash
+$env:LLM_MODE = "fake"; docker compose up    # PowerShell
 ```
 
-It returns the three seeded documents, each at version 1 with status `queued`. Running `docker compose up` a second time seeds nothing new.
+### Check it
 
-On Windows, `scripts\verify.ps1` runs these checks from a clean state, plus a second seed run and a restart, and writes a report.
+```sh
+node scripts/e2e.mjs            # from a clean state, with the fake LLM; takes several minutes
+node scripts/e2e.mjs --real     # then a short pass with the real LLM (needs the key in .env)
+node scripts/e2e.mjs --keep     # leave the stack running at the end
+```
 
-No key is needed for this block. From block 3 on, a missing key leaves the seeded documents `failed` with the reason "No API key set", and Retry works once the key is added.
+It needs only Node 22 and Docker. It wipes this project's containers and database volume, builds, and checks the seed, uploads, failure and Retry, the evidence check, reviews, carry-over, a killed worker, a restart, a Redis `FLUSHALL`, a new version mid-extraction and duplicates, then runs the integration tests. It writes `verify-report.txt` and exits 1 if anything failed. It never reads `.env`.
+
+The integration tests alone, against a separate `verbatim_test` database and Redis database 1, so they never touch the seeded data or the real queue:
+
+```sh
+docker compose --profile test run --rm tests
+```
 
 ## Layout
 
