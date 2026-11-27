@@ -1,0 +1,177 @@
+import type {
+  CheckedValue,
+  ExtractionOutput,
+  ResolvedValue,
+} from "@verbatim/core";
+import type { Claim } from "@verbatim/db";
+import { describe, expect, it, vi } from "vitest";
+import type { LlmClient } from "./llm.js";
+import { type Deps, NO_KEY, NO_TEXT, processVersion } from "./process.js";
+
+// processVersion with every collaborator faked: these tests check the order of the steps
+// and what lands in finish or fail, not the checks themselves (core tests those).
+
+const claim: Claim = {
+  versionId: "v-1",
+  documentId: "doc-1",
+  documentType: "invoice",
+  version: 2,
+  attempt: 1,
+  fileBytes: Buffer.from("%PDF"),
+};
+const TEXT = "Invoice Number: INV-1";
+const output: ExtractionOutput = {
+  fields: [
+    {
+      field: "invoice_number",
+      value: "INV-1",
+      evidence: "Invoice Number: INV-1",
+      reason: null,
+    },
+  ],
+};
+const checked: CheckedValue[] = [
+  {
+    field: "invoice_number",
+    fieldType: "string",
+    value: "INV-1",
+    evidence: "Invoice Number: INV-1",
+    evidenceStart: 0,
+    evidenceEnd: 21,
+    gapReason: null,
+  },
+];
+const resolved: ResolvedValue[] = [
+  { ...checked[0]!, change: "new", previousValueId: null, carriedReview: null },
+];
+
+function llm(extract: LlmClient["extract"]): LlmClient {
+  return { model: "test-model", extract: vi.fn(extract) };
+}
+
+function makeDeps(overrides: Partial<Deps> = {}) {
+  const deps = {
+    claimVersion: vi.fn(async () => claim),
+    loadPreviousValues: vi.fn(async () => null),
+    finishVersion: vi.fn(async () => true),
+    failVersion: vi.fn(async () => true),
+    readExpectedFields: () => ({
+      invoice: [{ field: "invoice_number", type: "string" as const }],
+    }),
+    checkExtraction: vi.fn(() => checked),
+    carryOver: vi.fn(() => resolved),
+    parsePdf: vi.fn(async () => TEXT),
+    getLlm: () =>
+      llm(async () => ({ ok: true, output, rawResponse: '{"raw":1}' })),
+    leaseSeconds: 90,
+    ...overrides,
+  } satisfies Deps;
+  return deps;
+}
+
+describe("processVersion", () => {
+  it("success: checks, carries over and finishes with the attempt log", async () => {
+    const deps = makeDeps();
+    await processVersion("v-1", deps);
+
+    expect(deps.claimVersion).toHaveBeenCalledWith("v-1", 90);
+    expect(deps.checkExtraction).toHaveBeenCalledWith(
+      [{ field: "invoice_number", type: "string" }],
+      output,
+      TEXT,
+    );
+    expect(deps.loadPreviousValues).toHaveBeenCalledWith("doc-1", 2);
+    expect(deps.carryOver).toHaveBeenCalledWith(null, checked, TEXT);
+    expect(deps.failVersion).not.toHaveBeenCalled();
+
+    const [finishClaim, result] = vi.mocked(deps.finishVersion).mock.calls[0]!;
+    expect(finishClaim).toBe(claim);
+    expect(result.parsedText).toBe(TEXT);
+    expect(result.values).toBe(resolved);
+    expect(result.attempt.model).toBe("test-model");
+    expect(result.attempt.rawResponse).toBe('{"raw":1}');
+    // The full prompt: the rules, the field list and the document text.
+    expect(result.attempt.prompt).toContain("character for character");
+    expect(result.attempt.prompt).toContain("- invoice_number (string)");
+    expect(result.attempt.prompt).toContain(TEXT);
+  });
+
+  it("not claimed: does nothing at all", async () => {
+    const deps = makeDeps({ claimVersion: vi.fn(async () => null) });
+    await processVersion("v-1", deps);
+    expect(deps.parsePdf).not.toHaveBeenCalled();
+    expect(deps.finishVersion).not.toHaveBeenCalled();
+    expect(deps.failVersion).not.toHaveBeenCalled();
+  });
+
+  it("no text: fails with the scanned-PDF reason and never calls the LLM", async () => {
+    const getLlm = vi.fn(() => null);
+    const deps = makeDeps({ parsePdf: vi.fn(async () => " \n\t "), getLlm });
+    await processVersion("v-1", deps);
+    expect(deps.failVersion).toHaveBeenCalledWith(claim, { error: NO_TEXT });
+    expect(getLlm).not.toHaveBeenCalled();
+  });
+
+  it("no key: fails with the hint and keeps the parsed text", async () => {
+    const deps = makeDeps({ getLlm: () => null });
+    await processVersion("v-1", deps);
+    expect(deps.failVersion).toHaveBeenCalledWith(claim, {
+      error: NO_KEY,
+      parsedText: TEXT,
+    });
+    expect(deps.finishVersion).not.toHaveBeenCalled();
+  });
+
+  it("LLM throws: fails with its message and the prompt in the attempt log", async () => {
+    const deps = makeDeps({
+      getLlm: () =>
+        llm(async () => {
+          throw new Error("Fake LLM failure");
+        }),
+    });
+    await processVersion("v-1", deps);
+    const [, failure] = vi.mocked(deps.failVersion).mock.calls[0]!;
+    expect(failure.error).toBe("Fake LLM failure");
+    expect(failure.parsedText).toBe(TEXT);
+    expect(failure.attempt?.model).toBe("test-model");
+    expect(failure.attempt?.prompt).toContain(TEXT);
+    expect(failure.attempt?.rawResponse).toBeNull();
+    expect(deps.finishVersion).not.toHaveBeenCalled();
+  });
+
+  it("refusal: fails with the reason and keeps the raw response", async () => {
+    const deps = makeDeps({
+      getLlm: () =>
+        llm(async () => ({
+          ok: false,
+          error: "The model refused this document.",
+          rawResponse: '{"stop_reason":"refusal"}',
+        })),
+    });
+    await processVersion("v-1", deps);
+    const [, failure] = vi.mocked(deps.failVersion).mock.calls[0]!;
+    expect(failure.error).toBe("The model refused this document.");
+    expect(failure.attempt?.rawResponse).toBe('{"stop_reason":"refusal"}');
+    expect(deps.checkExtraction).not.toHaveBeenCalled();
+  });
+
+  it("fenced out: a false from finish is logged, not thrown, and not turned into a failure", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const deps = makeDeps({ finishVersion: vi.fn(async () => false) });
+    await expect(processVersion("v-1", deps)).resolves.toBeUndefined();
+    expect(deps.failVersion).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("taken over"));
+    warn.mockRestore();
+  });
+
+  it("fenced out on fail: a false from fail is logged, not thrown", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const deps = makeDeps({
+      getLlm: () => null,
+      failVersion: vi.fn(async () => false),
+    });
+    await expect(processVersion("v-1", deps)).resolves.toBeUndefined();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("taken over"));
+    warn.mockRestore();
+  });
+});
