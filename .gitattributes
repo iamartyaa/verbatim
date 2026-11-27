@@ -1,0 +1,9 @@
+# Text files are stored and checked out with LF on every system. Without this, Git for
+# Windows checks files out with CRLF, and CRLF inside the Linux images breaks things.
+* text=auto eol=lf
+
+# The sample PDFs are seeded byte for byte and hashed. Never touch their line endings.
+*.pdf binary
+
+# Windows tools expect CRLF in their own scripts.
+*.ps1 text eol=crlf

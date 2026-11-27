@@ -35,6 +35,8 @@ curl localhost:3000/documents
 
 It returns the three seeded documents, each at version 1 with status `queued`. Running `docker compose up` a second time seeds nothing new.
 
+On Windows, `scripts\verify.ps1` runs these checks from a clean state, plus a second seed run and a restart, and writes a report.
+
 No key is needed for this block. From block 3 on, a missing key leaves the seeded documents `failed` with the reason "No API key set", and Retry works once the key is added.
 
 ## Layout

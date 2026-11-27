@@ -12,3 +12,6 @@ coverage
 packages/db/src/generated
 # vitest reporter output
 .vitest
+
+# written by scripts/verify.ps1
+verify-report.txt
