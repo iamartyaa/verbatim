@@ -1,0 +1,14 @@
+# Built inside the image, never copied in from the host.
+**/node_modules
+**/dist
+**/.turbo
+packages/db/src/generated
+
+# Not needed to build or run.
+.git
+docs
+*.md
+
+# Secrets stay on the host. Compose passes what a container needs as environment.
+.env
+.env.*

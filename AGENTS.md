@@ -1,0 +1,41 @@
+# Working in this repo
+
+Verbatim is a take-home assignment with a fixed design and a hard deadline. Read these before changing anything:
+
+1. `docs/spec.md` — what to build. Section 13 lists the build blocks and the check that ends each one.
+2. `DECISIONS.md` — why each choice was made. If the spec and this file disagree, this file wins and the spec gets fixed.
+3. `.impeccable.md` — design context for any screen work.
+4. `README.md` — its Status table says which blocks are done.
+
+## Commands
+
+```sh
+pnpm install
+pnpm turbo run build lint typecheck test   # must pass before any commit
+pnpm format                                # biome, writes fixes
+docker compose up                          # the real check for every block
+```
+
+Tests that need Postgres and Redis run against the compose services.
+
+## How to work
+
+- **One block at a time.** Start by saying what the block will create and how it will be checked, then wait for a go. Stop at the end of the block.
+- **Finish means checked.** Run the block's check from the spec. If something could not be run, say so plainly.
+- **Smallest thing that meets the spec.** No abstraction with one user, no code for later.
+- **Say why.** Every line has to be explained in an interview, so give the reason for each choice that is not obvious, in a comment or in the reply.
+- **Keep the README true.** Update its Status table when a block lands. Remove the table when the last one does.
+- **Check docs before pinning.** Prisma, BullMQ, unpdf and the Anthropic SDK change often. Pin exact versions.
+
+## Hard rules
+
+- **The session logs are published.** No secrets, and nothing about other projects or machines, in any session.
+- **The LLM key is typed into `.env` by hand.** Never ask for it, print it, or put it in a file that is tracked.
+- **Git.** Check `git config user.email` is the owner's personal address before the first commit on a new machine. Commit only when asked. Work on a branch and merge to `main` when the block's check passes.
+- **Do not commit session logs.** They go in a gist, per the brief.
+
+## Outside the repo
+
+- Requirement checklist: `claude.ai/artifact/UqUYNAtqFW7Tmu2ct2T2rF`
+- Design system (tokens, components, both screens): `claude.ai/artifact/1AJFMuETPZLJ8CUuUT3uUo`
+- The brief: `github.com/Lomi-Labs/take-home-assignment`

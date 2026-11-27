@@ -1,0 +1,60 @@
+# `docker compose up` needs no .env file. Containers reach each other by service
+# name, so their URLs are fixed here; .env only carries the LLM key.
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: verbatim
+      POSTGRES_PASSWORD: verbatim
+      POSTGRES_DB: verbatim
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    # Published on localhost only, for prisma and tests run from the host.
+    # Set POSTGRES_PORT if 5432 is already taken on your machine.
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U verbatim -d verbatim"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # Runs once and exits: `prisma migrate deploy`, then the seed.
+  migrate:
+    build:
+      context: .
+      target: migrate
+    environment:
+      DATABASE_URL: postgresql://verbatim:verbatim@postgres:5432/verbatim
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    build:
+      context: .
+      target: api
+    environment:
+      DATABASE_URL: postgresql://verbatim:verbatim@postgres:5432/verbatim
+      REDIS_URL: redis://redis:6379
+    ports:
+      - "${API_PORT:-3000}:3000"
+    # Waits for migrate to exit with 0, so the tables and the seed always exist first.
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+volumes:
+  pgdata:

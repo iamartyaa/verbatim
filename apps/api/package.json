@@ -1,0 +1,16 @@
+{
+  "name": "@verbatim/api",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "lint": "biome check .",
+    "test": "vitest run",
+    "start": "node dist/server.js"
+  },
+  "dependencies": {
+    "@verbatim/db": "workspace:*",
+    "fastify": "5.12.8"
+  }
+}

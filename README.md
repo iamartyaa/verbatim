@@ -1,0 +1,127 @@
+# Verbatim
+
+PDFs go in, an LLM pulls out the key values, and a person checks each value against the exact line it came from. When a revised document arrives, reviews whose evidence did not change are carried over.
+
+This is a take-home assignment for Lomi Labs. The brief is at [Lomi-Labs/take-home-assignment](https://github.com/Lomi-Labs/take-home-assignment).
+
+## Status
+
+The work is built in blocks. This table is updated as each block lands and is removed when the last one does.
+
+| Block | What | State |
+| --- | --- | --- |
+| 1 | Monorepo, schema, migration, seed, compose, `GET /documents` | Built. `docker compose up` not yet run on a Docker host. |
+| 2 | Upload, queue, claim, sweeper, failure and retry | Not started |
+| 3 | PDF parsing, LLM extraction, evidence check | Not started |
+| 4 | Reviews, progress, carry-over between versions | Not started |
+| 5 | Review screen | Not started |
+
+Everything below that belongs to a later block describes the agreed design, not running code. [docs/spec.md](docs/spec.md) has the full design and [DECISIONS.md](DECISIONS.md) has the reason for each choice.
+
+## Run it
+
+```sh
+cp .env.example .env   # then type your Anthropic key into .env
+docker compose up
+```
+
+This starts Postgres and Redis, applies the migrations, seeds version 1 of the three sample documents from `fixtures/`, and starts the API.
+
+What to try first, today:
+
+```sh
+curl localhost:3000/documents
+```
+
+It returns the three seeded documents, each at version 1 with status `queued`. Running `docker compose up` a second time seeds nothing new.
+
+No key is needed for this block. From block 3 on, a missing key leaves the seeded documents `failed` with the reason "No API key set", and Retry works once the key is added.
+
+## Layout
+
+A Turborepo on pnpm workspaces. `build`, `test`, `lint` and `typecheck` run through `turbo.json` in every package.
+
+```
+apps/api        Fastify routes. Thin: validate, call the database, answer.
+apps/worker     Queue consumer, the sweeper, the extraction steps.
+apps/web        The review screen.
+packages/core   Pure logic, no I/O: evidence check, carry-over rule, shared types.
+packages/db     Prisma schema, migrations, client, seed, and the raw SQL.
+design/         Design tokens and the one stylesheet the web app uses.
+fixtures/       The brief's sample files, unchanged.
+```
+
+Why these edges:
+
+- `core` has no network and no database, so the rules most likely to break can be tested with nothing running.
+- `db` is the only package that knows SQL.
+- The API and the worker are separate processes, so killing the worker never slows an upload.
+
+## Schema
+
+Five tables.
+
+| Table | Answers |
+| --- | --- |
+| `documents` | What is this document? |
+| `document_versions` | What did we receive, what text did it hold, and where is its extraction? |
+| `extraction_attempts` | What did we ask the LLM on each try, and what came back? |
+| `extracted_values` | What did it say, and where is the proof? |
+| `reviews` | What did a person decide? |
+
+A document has many versions. A version owns its PDF, its parsed text, its status and its values, so version 1 can always be checked against version 1's text after version 2 exists. A value is never updated. A review is a new row each time, and the newest one counts, so a correction sits beside the LLM's value instead of replacing it. A review carried over from an earlier version is copied onto the new value and points back to the review it came from.
+
+Unique keys do the safety work: (`document_id`, `version`) and (`version_id`, `field`). The second one is why extracting a version twice cannot duplicate values.
+
+## Redis and Postgres
+
+Postgres holds the truth. Redis only rings a bell.
+
+- An upload saves the version as `queued` in Postgres, commits, and then adds a Redis job that holds nothing but the version id. If Redis is down, the upload still succeeds.
+- The worker claims the row in Postgres with one `UPDATE`, taking a 90-second lease. Only one worker can win.
+- Values and the move to `extracted` are saved in one transaction, and only if this worker's claim is still the live one.
+- A sweeper in the worker runs at start and every 10 seconds. A lease that ran out goes back to `queued`. A `queued` row with no job gets a new one. After three crashed tries the version is `failed`.
+
+So nothing lives only in Redis. After a restart, a killed worker or a `FLUSHALL`, the rows still say what is owed and the sweeper rings again.
+
+## Decisions the brief left open
+
+Short answers here; the reasoning and the options turned down are in [DECISIONS.md](DECISIONS.md).
+
+- **Correction model:** a correction sits beside the LLM's value. Both are returned, with one effective value.
+- **"Word for word":** exact characters, but any run of spaces or line breaks counts as one space.
+- **"Unchanged" evidence:** the old quote is still in the new text and the new value equals the old one. It does not depend on where the text sits or which sentence the LLM quoted this time.
+- **New version mid-extraction:** accepted and queued. Versions of one document extract in order.
+- **Failures:** a version becomes `failed` with a reason, and a person presses Retry.
+- **Screen updates:** polling every 2 seconds, only while something is queued or extracting.
+- **Parsed text:** stored on the version row and never changed.
+
+## Cut on purpose
+
+- **OCR.** The sample files hold real text. A scanned PDF becomes `failed` with "No text found in this PDF". Next: an OCR step only when the text layer is empty.
+- **Login and reviewer identity.** Next: a reviewer on each review row.
+- **A second LLM provider.**
+- **Browser tests.** The risky logic is covered below the screen.
+- **Highlighting inside the PDF page.** The quote is highlighted in the parsed text; the original PDF opens beside it.
+
+## At 10,000 documents
+
+- Move PDF bytes to object storage and keep a key on the version row.
+- Page the document list, and count review progress in SQL.
+- Add partial indexes for the sweeper's two queries (`extracting` by lease, `queued`).
+- Run several workers. The claim already allows it; add a per-provider rate limit.
+- Send only the fields whose evidence changed to the LLM on a new version, and use the Batch API for backfills.
+- Move old prompts and raw responses out of Postgres.
+
+## Develop
+
+Needs Node 22 and pnpm 10 (`corepack enable`).
+
+```sh
+pnpm install
+pnpm turbo run build lint typecheck test
+```
+
+## How this was built
+
+With a coding agent, one session per build block, design agreed before any code. The session logs are linked in the submission.

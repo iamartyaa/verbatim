@@ -1,0 +1,132 @@
+// Five tables. Models are PascalCase for Prisma; tables and columns are snake_case
+// so the raw SQL for the claim and the sweeper reads like the spec.
+
+generator client {
+  provider            = "prisma-client"
+  // Prisma 7 no longer writes the client into node_modules; it is generated source, git-ignored.
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  // The packages compile with module "nodenext", which needs .js on relative imports.
+  importFileExtension = "js"
+}
+
+// Prisma 7 takes the connection URL from prisma.config.ts, not from here.
+datasource db {
+  provider = "postgresql"
+}
+
+enum VersionStatus {
+  queued
+  extracting
+  extracted
+  failed
+
+  @@map("version_status")
+}
+
+enum ValueChange {
+  new
+  unchanged
+  changed
+
+  @@map("value_change")
+}
+
+enum ReviewAction {
+  approve
+  correct
+
+  @@map("review_action")
+}
+
+model Document {
+  // Text, not uuid: seeds keep the ids from fixtures/documents.json.
+  id        String   @id
+  type      String
+  title     String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  versions DocumentVersion[]
+
+  @@map("documents")
+}
+
+model DocumentVersion {
+  // The database makes the uuid, so raw SQL inserts get one too.
+  id             String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  documentId     String        @map("document_id")
+  version        Int
+  fileName       String        @map("file_name")
+  fileBytes      Bytes         @map("file_bytes")
+  sha256         String
+  parsedText     String?       @map("parsed_text")
+  status         VersionStatus
+  attempts       Int           @default(0)
+  leaseExpiresAt DateTime?     @map("lease_expires_at") @db.Timestamptz
+  error          String?
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  extractedAt    DateTime?     @map("extracted_at") @db.Timestamptz
+
+  document           Document            @relation(fields: [documentId], references: [id])
+  extractionAttempts ExtractionAttempt[]
+  values             ExtractedValue[]
+
+  @@unique([documentId, version])
+  @@map("document_versions")
+}
+
+model ExtractionAttempt {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  versionId   String    @map("version_id") @db.Uuid
+  attempt     Int
+  model       String
+  prompt      String
+  rawResponse String?   @map("raw_response")
+  error       String?
+  startedAt   DateTime  @default(now()) @map("started_at") @db.Timestamptz
+  finishedAt  DateTime? @map("finished_at") @db.Timestamptz
+
+  version DocumentVersion @relation(fields: [versionId], references: [id])
+
+  @@unique([versionId, attempt])
+  @@map("extraction_attempts")
+}
+
+model ExtractedValue {
+  id              String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  versionId       String      @map("version_id") @db.Uuid
+  field           String
+  fieldType       String      @map("field_type")
+  value           String?
+  evidence        String?
+  evidenceStart   Int?        @map("evidence_start")
+  evidenceEnd     Int?        @map("evidence_end")
+  gapReason       String?     @map("gap_reason")
+  change          ValueChange
+  previousValueId String?     @map("previous_value_id") @db.Uuid
+
+  version       DocumentVersion  @relation(fields: [versionId], references: [id])
+  previousValue ExtractedValue?  @relation("PreviousValue", fields: [previousValueId], references: [id])
+  nextValues    ExtractedValue[] @relation("PreviousValue")
+  reviews       Review[]
+
+  // This unique key is what makes a second extraction of the same version fail instead of duplicating.
+  @@unique([versionId, field])
+  @@map("extracted_values")
+}
+
+model Review {
+  id                   String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  valueId              String       @map("value_id") @db.Uuid
+  action               ReviewAction
+  correctedValue       String?      @map("corrected_value")
+  note                 String?
+  carriedFromReviewId  String?      @map("carried_from_review_id") @db.Uuid
+  createdAt            DateTime     @default(now()) @map("created_at") @db.Timestamptz
+
+  value ExtractedValue @relation(fields: [valueId], references: [id])
+
+  // Postgres does not index foreign keys by itself. Every read asks for "the newest review of this value".
+  @@index([valueId, createdAt])
+  @@map("reviews")
+}

@@ -1,0 +1,12 @@
+{
+  "name": "@verbatim/worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "lint": "biome check .",
+    "test": "vitest run --passWithNoTests",
+    "start": "node dist/main.js"
+  }
+}
