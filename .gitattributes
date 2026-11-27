@@ -4,6 +4,3 @@
 
 # The sample PDFs are seeded byte for byte and hashed. Never touch their line endings.
 *.pdf binary
-
-# Windows tools expect CRLF in their own scripts.
-*.ps1 text eol=crlf

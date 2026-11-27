@@ -35,3 +35,16 @@ WORKDIR /app/apps/api
 USER node
 EXPOSE 3000
 CMD ["node", "dist/server.js"]
+
+# Same built workspace as the API; only the start command differs.
+FROM build AS worker
+WORKDIR /app/apps/worker
+USER node
+CMD ["node", "dist/main.js"]
+
+# The web app is static files after `vite build`, so it needs no Node at run time:
+# a small nginx image serves them and proxies /api/ to the API container.
+FROM nginx:1.28-alpine AS web
+COPY docker/nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=build /app/apps/web/dist /usr/share/nginx/html
+EXPOSE 80
