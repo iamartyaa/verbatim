@@ -1,5 +1,6 @@
 import type { DocumentSummary } from "@verbatim/core";
 import { prisma } from "./client.js";
+import { NEWEST_REVIEW, progressOf } from "./queries.js";
 
 /** Every document with its current version. "Current" is the highest version number; it is never stored. */
 export async function listDocuments(): Promise<DocumentSummary[]> {
@@ -10,7 +11,20 @@ export async function listDocuments(): Promise<DocumentSummary[]> {
         orderBy: { version: "desc" },
         take: 1,
         // Named columns only, so the list never loads the PDF bytes.
-        select: { version: true, status: true, error: true },
+        select: {
+          version: true,
+          status: true,
+          error: true,
+          // Only what a review state needs: the newest review's action and carry mark.
+          values: {
+            select: {
+              reviews: {
+                ...NEWEST_REVIEW,
+                select: { action: true, carriedFromReviewId: true },
+              },
+            },
+          },
+        },
       },
     },
   });
@@ -27,14 +41,7 @@ export async function listDocuments(): Promise<DocumentSummary[]> {
         version: current.version,
         status: current.status,
         error: current.error,
-        // Placeholder until the progress query lands with the review work.
-        progress: {
-          total: 0,
-          pending: 0,
-          approved: 0,
-          corrected: 0,
-          carried_over: 0,
-        },
+        progress: progressOf(current.values),
       },
     ];
   });
