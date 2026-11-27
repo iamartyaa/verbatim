@@ -85,6 +85,8 @@ If a coding agent is helping on this machine, give it this:
 
 ## Never run before this
 
+All of the items below ran on 27 November 2026 on Windows 11 with Docker Desktop, and passed: `node scripts/e2e.mjs --real` passed all 61 checks. The README's Status section has the results, and the problems found in the review screen.
+
 These were written on a machine with no Docker and no Redis. A failure is most likely here:
 
 - The `worker` and `web` images, the nginx proxy for `/api`, and the `tests` container.

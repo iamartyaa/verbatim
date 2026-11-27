@@ -10,20 +10,37 @@ The work is built in blocks. This table is updated as each block lands and is re
 
 | Block | What | State |
 | --- | --- | --- |
-| 1 | Monorepo, schema, migration, seed, compose, `GET /documents` | Done. The block 1 check script (since replaced by `scripts/e2e.mjs`) passed on Docker Desktop: clean build, seed, second seed, restart. |
-| 2 | Upload, queue, claim, sweeper, failure and retry | Built; awaiting the Docker end-to-end run |
-| 3 | PDF parsing, LLM extraction, evidence check | Built; awaiting the Docker end-to-end run |
-| 4 | Reviews, progress, carry-over between versions | Built; awaiting the Docker end-to-end run |
-| 5 | Review screen | Built; awaiting the Docker end-to-end run |
+| 1 | Monorepo, schema, migration, seed, compose, `GET /documents` | Done. Passes the end-to-end check. |
+| 2 | Upload, queue, claim, sweeper, failure and retry | Done. Passes the end-to-end check. |
+| 3 | PDF parsing, LLM extraction, evidence check | Done. Passes with the fake LLM and with the real one. |
+| 4 | Reviews, progress, carry-over between versions | Done. Passes with the fake LLM and with the real one. |
+| 5 | Review screen | Works, but the design is not good enough. Needs a rework; see below. |
 
-Block 1 check, 27 November 2026, from a fresh clone on Windows 11 with Docker Desktop (engine 29.9, compose v5.7):
+### Test run, 27 November 2026
 
-- The block 1 check script: all 27 checks pass. Three documents seeded as version 1 `queued` with the manifest ids, the invoice's version 2 not seeded, a second seed adds nothing, and `docker compose restart` loses nothing.
-- `pnpm turbo run lint typecheck test`, run inside the built image: 20 of 20 tasks pass, 5 tests in `db` and `api`.
-- `GET /health` and `GET /documents` answer. Every other route is 404 until its block lands, and there is no screen until block 5.
-- Known gap: `core`, `worker` and `web` run `vitest --passWithNoTests` with no test files yet. Their tests come with blocks 2 to 5.
+A fresh clone of `main`, on Windows 11 with Docker Desktop (engine 29.9, compose v5.7).
 
-Everything below that belongs to a later block describes the agreed design, not running code. [docs/spec.md](docs/spec.md) has the full design and [DECISIONS.md](DECISIONS.md) has the reason for each choice.
+- **`node scripts/e2e.mjs --real --keep`: all 61 checks pass.** The fake LLM pass covers the seed, an upload answering 202 in 55 ms, an LLM failure ending `failed` and Retry fixing it, a made-up quote becoming a gap, approve and correct, invoice version 2 leaving exactly `due_date` and `total_amount` pending with three carried over, version 1 still readable and read-only, a killed worker, `docker compose restart`, Redis `FLUSHALL` plus restart, a second version uploaded mid-extraction, and no duplicate values. The real LLM pass extracts all three documents within 3 minutes, every quote sits at its stored offsets, and the market report's only gap is `median_household_income`.
+- **Unit tests, lint and typecheck** (`pnpm turbo run lint typecheck test`, inside the built image): 20 of 20 tasks, 112 tests (core 55, api 27, worker 17, web 10, db 3).
+- **Integration tests** (`docker compose --profile test run --rm tests`): 15 pass (db 10, worker 5).
+- **Real LLM (`claude-opus-5-5`) by hand:** all 16 values match the sample files, and the model skips every decoy (Subtotal, the landlord, last quarter's 4.9% vacancy). The lease's "twenty-four (24) months" quote spans a line break and still matches. Approving all five invoice values and uploading `invoice-001.v2.pdf` gives 2 pending and 3 carried over. The issue date carries over although every line below the new heading has moved. The model returns the vendor as "MERIDIAN OFFICE SUPPLIES LLC", as the PDF heading prints it.
+- **API errors by hand:** a non-PDF is 400, an unknown type is 400, a version for a missing document is 404, a correction with no value is 400, and the file route serves `application/pdf`.
+
+### The review screen needs a rework
+
+The screen does its job: every flow in `docs/testing.md` works, the J/K/A/C keys work, and the counts update at once. But it looks unfinished, it breaks on a phone, and it does not meet `.impeccable.md`. Found by hand on 27 November 2026:
+
+- **Phone width (375 px) is broken.** The document list cuts off every column after Type, so there is no status, progress or Review button. On the review page the two columns never stack: value rows shrink to a few characters ("Q 3" and a quote one letter wide), the title wraps to seven lines, and the progress bar runs off the screen.
+- **The value column is too narrow on a desktop too.** Quotes wrap in the middle of a value ("INV-2025-" / "0847"), the vendor name takes three lines, and the field name `median_household_income` is cut off in its chip.
+- **The parsed text panel does not wrap.** Long lines run off the right edge behind a horizontal scrollbar, so the market report's paragraphs cannot be read without scrolling sideways. That breaks "proof beside the claim".
+- **The Original PDF tab is unreadable.** The PDF is scaled to the narrow panel, so the text is too small to check anything against.
+- **Everything is loud.** Every pending row has the same blue "Pending" pill, so colour no longer points at anything. The "v1, current" version switch is a solid black block that reads like a second primary button, against the "one primary button" rule.
+- **Rows jump.** Selecting a row, or opening its Correct form, moves the quote box sideways.
+- **The tab labels wrap.** "Parsed text" and "Original PDF" break onto two lines in an 800 px window.
+
+What a rework needs: stack the columns under about 900 px, give the value and quote the width, wrap the document text, use colour only for the row that needs attention, and make the version switch a quiet control.
+
+[docs/spec.md](docs/spec.md) has the full design and [DECISIONS.md](DECISIONS.md) has the reason for each choice.
 
 ## Run it
 
