@@ -10,11 +10,18 @@ The work is built in blocks. This table is updated as each block lands and is re
 
 | Block | What | State |
 | --- | --- | --- |
-| 1 | Monorepo, schema, migration, seed, compose, `GET /documents` | Built. `docker compose up` not yet run on a Docker host. |
+| 1 | Monorepo, schema, migration, seed, compose, `GET /documents` | Done. `scripts\verify.ps1` passes on Docker Desktop: clean build, seed, second seed, restart. |
 | 2 | Upload, queue, claim, sweeper, failure and retry | Not started |
 | 3 | PDF parsing, LLM extraction, evidence check | Not started |
 | 4 | Reviews, progress, carry-over between versions | Not started |
 | 5 | Review screen | Not started |
+
+Block 1 check, 27 November 2026, from a fresh clone on Windows 11 with Docker Desktop (engine 29.9, compose v5.7):
+
+- `scripts\verify.ps1`: all 27 checks pass. Three documents seeded as version 1 `queued` with the manifest ids, the invoice's version 2 not seeded, a second seed adds nothing, and `docker compose restart` loses nothing.
+- `pnpm turbo run lint typecheck test`, run inside the built image: 20 of 20 tasks pass, 5 tests in `db` and `api`.
+- `GET /health` and `GET /documents` answer. Every other route is 404 until its block lands, and there is no screen until block 5.
+- Known gap: `core`, `worker` and `web` run `vitest --passWithNoTests` with no test files yet. Their tests come with blocks 2 to 5.
 
 Everything below that belongs to a later block describes the agreed design, not running code. [docs/spec.md](docs/spec.md) has the full design and [DECISIONS.md](DECISIONS.md) has the reason for each choice.
 
@@ -123,6 +130,8 @@ Needs Node 22 and pnpm 10 (`corepack enable`).
 pnpm install
 pnpm turbo run build lint typecheck test
 ```
+
+On Windows, clone into a short path such as `C:\code\verbatim`. Prisma's install script runs from a folder about 70 characters below the repo root, and once that path reaches Windows' 260-character limit `pnpm install` fails with "readStream must be readable". `docker compose up` is not affected: the install runs inside the Linux image.
 
 ## How this was built
 
