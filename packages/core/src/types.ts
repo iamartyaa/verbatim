@@ -112,15 +112,29 @@ export type DocumentDetail = DocumentSummary & {
   values: ValueDto[];
 };
 
-/** Body of POST /values/:id/review. A correction needs a value; the note is optional. */
-export const reviewRequestSchema = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("approve") }),
-  z.object({
-    action: z.literal("correct"),
-    value: z.string().trim().min(1, "A correction needs a value"),
-    note: z.string().trim().max(2000).optional(),
-  }),
-]);
+/**
+ * Body of POST /values/:id/review. A correction needs a value; the note is optional.
+ * Every message is written out, because the API shows the first one to the reviewer as it is.
+ */
+export const reviewRequestSchema = z.discriminatedUnion(
+  "action",
+  [
+    z.object({ action: z.literal("approve") }),
+    z.object({
+      action: z.literal("correct"),
+      value: z
+        .string({ error: "A correction needs a value" })
+        .trim()
+        .min(1, "A correction needs a value"),
+      note: z
+        .string({ error: "The note must be text" })
+        .trim()
+        .max(2000, "The note is too long (2000 characters at most)")
+        .optional(),
+    }),
+  ],
+  { error: 'The action must be "approve" or "correct"' },
+);
 export type ReviewRequest = z.infer<typeof reviewRequestSchema>;
 
 /** What the LLM must return. Also the schema handed to the SDK for structured output. */
