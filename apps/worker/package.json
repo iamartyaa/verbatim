@@ -14,6 +14,7 @@
     "@verbatim/core": "workspace:*",
     "@verbatim/db": "workspace:*",
     "bullmq": "6.7.10",
+    "ioredis": "6.0.0",
     "unpdf": "2.2.3",
     "zod": "4.6.7"
   }
