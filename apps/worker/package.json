@@ -6,8 +6,9 @@
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "lint": "biome check .",
-    "test": "vitest run",
-    "start": "node dist/main.js"
+    "test": "vitest run src",
+    "start": "node dist/main.js",
+    "test:int": "vitest run int --no-file-parallelism"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.14.0",
