@@ -6,7 +6,15 @@
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "lint": "biome check .",
-    "test": "vitest run --passWithNoTests",
+    "test": "vitest run",
     "start": "node dist/main.js"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "1.14.0",
+    "@verbatim/core": "workspace:*",
+    "@verbatim/db": "workspace:*",
+    "bullmq": "6.7.10",
+    "unpdf": "2.2.3",
+    "zod": "4.6.7"
   }
 }

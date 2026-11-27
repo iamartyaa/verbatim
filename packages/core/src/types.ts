@@ -1,0 +1,178 @@
+import { z } from "zod";
+
+// Shared shapes with no I/O. The db package returns them, the API sends them, the web app reads them.
+// Wire shapes (what the API sends as JSON) use snake_case keys, like the routes in the brief.
+// Shapes that stay inside the server use camelCase.
+
+export const VERSION_STATUSES = [
+  "queued",
+  "extracting",
+  "extracted",
+  "failed",
+] as const;
+export type VersionStatus = (typeof VERSION_STATUSES)[number];
+
+export const FIELD_TYPES = [
+  "string",
+  "date",
+  "money",
+  "percent",
+  "number",
+] as const;
+export type FieldType = (typeof FIELD_TYPES)[number];
+
+/** One entry of fixtures/expected-fields.json. */
+export type ExpectedField = { field: string; type: FieldType };
+
+export type ValueChange = "new" | "unchanged" | "changed";
+export type ReviewAction = "approve" | "correct";
+
+/** Never stored. Worked out from a value's newest review; see reviewState(). */
+export type ReviewState = "pending" | "approved" | "corrected" | "carried_over";
+
+/** The four counts never overlap and always add up to `total`. */
+export type Progress = {
+  total: number;
+  pending: number;
+  approved: number;
+  corrected: number;
+  carried_over: number;
+};
+
+export type ReviewDto = {
+  id: string;
+  action: ReviewAction;
+  corrected_value: string | null;
+  note: string | null;
+  /** Set when this review was copied from an earlier version's review. */
+  carried_from_review_id: string | null;
+  created_at: string;
+};
+
+/** What the same field held in the previous extracted version, shown beside a changed value. */
+export type PreviousValueDto = {
+  version: number;
+  value: string | null;
+  evidence: string | null;
+  gap_reason: string | null;
+  review: ReviewDto | null;
+};
+
+export type ValueDto = {
+  id: string;
+  field: string;
+  field_type: FieldType;
+  /** What the LLM said. Null means a gap; then gap_reason is set. Never changed after extraction. */
+  value: string | null;
+  /** The newest review's corrected value when it is a correction, else `value`. */
+  effective_value: string | null;
+  /** The quote exactly as it appears in this version's parsed text. */
+  evidence: string | null;
+  /** Offsets of the quote in parsed_text, for highlighting. */
+  evidence_start: number | null;
+  evidence_end: number | null;
+  gap_reason: string | null;
+  change: ValueChange;
+  state: ReviewState;
+  /** The newest review, or null when pending. */
+  review: ReviewDto | null;
+  previous: PreviousValueDto | null;
+};
+
+/** One row of GET /documents. version, status and error come from the document's current (highest) version. */
+export type DocumentSummary = {
+  id: string;
+  type: string;
+  title: string;
+  version: number;
+  status: VersionStatus;
+  error: string | null;
+  /** All zeros until the current version is extracted. */
+  progress: Progress;
+};
+
+export type VersionSummary = {
+  version: number;
+  status: VersionStatus;
+  created_at: string;
+};
+
+/**
+ * GET /documents/:id. Describes ONE version: the current one, or the one asked for with ?version=n.
+ * `version`, `status`, `error`, `progress`, `parsed_text` and `values` all belong to that version.
+ */
+export type DocumentDetail = DocumentSummary & {
+  /** The highest version number. Reviews are only accepted when `version` equals this. */
+  current_version: number;
+  versions: VersionSummary[];
+  file_name: string;
+  /** Null until the version has been parsed. */
+  parsed_text: string | null;
+  /** Empty until the version is extracted. In the order of expected-fields.json. */
+  values: ValueDto[];
+};
+
+/** Body of POST /values/:id/review. A correction needs a value; the note is optional. */
+export const reviewRequestSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("approve") }),
+  z.object({
+    action: z.literal("correct"),
+    value: z.string().trim().min(1, "A correction needs a value"),
+    note: z.string().trim().max(2000).optional(),
+  }),
+]);
+export type ReviewRequest = z.infer<typeof reviewRequestSchema>;
+
+/** What the LLM must return. Also the schema handed to the SDK for structured output. */
+export const extractionOutputSchema = z.object({
+  fields: z.array(
+    z.object({
+      field: z.string(),
+      value: z.string().nullable(),
+      evidence: z.string().nullable(),
+      reason: z.string().nullable(),
+    }),
+  ),
+});
+export type ExtractionOutput = z.infer<typeof extractionOutputSchema>;
+
+/** Every error the API sends has this body. */
+export type ApiError = { error: string };
+
+// ---------- inside the server ----------
+
+/** One value after the checks in checkExtraction(). A gap has value null and a gapReason. */
+export type CheckedValue = {
+  field: string;
+  fieldType: FieldType;
+  value: string | null;
+  evidence: string | null;
+  evidenceStart: number | null;
+  evidenceEnd: number | null;
+  gapReason: string | null;
+};
+
+/** The newest review of a previous value, as carryOver() needs it. */
+export type PreviousReview = {
+  id: string;
+  action: ReviewAction;
+  correctedValue: string | null;
+  note: string | null;
+};
+
+/** A value of the previous extracted version, as carryOver() needs it. */
+export type PreviousValue = {
+  id: string;
+  field: string;
+  value: string | null;
+  evidence: string | null;
+  review: PreviousReview | null;
+};
+
+/** What gets saved for the new version: the checked value plus its relation to the previous version. */
+export type ResolvedValue = CheckedValue & {
+  change: ValueChange;
+  previousValueId: string | null;
+  /** Set only when change is "unchanged" and the previous value had a review: copy it onto the new value. */
+  carriedReview: PreviousReview | null;
+};

@@ -27,6 +27,14 @@ export async function listDocuments(): Promise<DocumentSummary[]> {
         version: current.version,
         status: current.status,
         error: current.error,
+        // Placeholder until the progress query lands with the review work.
+        progress: {
+          total: 0,
+          pending: 0,
+          approved: 0,
+          corrected: 0,
+          carried_over: 0,
+        },
       },
     ];
   });

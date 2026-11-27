@@ -10,7 +10,10 @@
     "start": "node dist/server.js"
   },
   "dependencies": {
+    "@fastify/multipart": "10.1.9",
+    "@verbatim/core": "workspace:*",
     "@verbatim/db": "workspace:*",
+    "bullmq": "6.7.10",
     "fastify": "5.12.8"
   }
 }
