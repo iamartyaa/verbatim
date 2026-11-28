@@ -73,7 +73,7 @@ docker compose --profile test run --rm tests
 
 ### If something goes wrong
 
-- **"port is already allocated".** Something else uses that port. Set `WEB_PORT`, `API_PORT`, `POSTGRES_PORT` or `REDIS_PORT` in `.env` and start again.
+- **"port is already allocated", or on Windows "ports are not available".** Something else uses that port, or Windows has reserved it. Set `WEB_PORT`, `API_PORT`, `POSTGRES_PORT` or `REDIS_PORT` in `.env` to a free port below 32768 and start again.
 - **The documents say Failed, "No API key set".** Add the key to `.env`, run `docker compose up -d worker` so the worker reads it, and press Retry on each card.
 - **Failed, "LLM said 401." or "LLM said 404."** The key is wrong, or it cannot use the model. Set `ANTHROPIC_MODEL` in `.env`.
 - **Stuck on Extracting after a kill.** Not stuck: see the 100 seconds in the table above.
