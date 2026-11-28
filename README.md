@@ -42,9 +42,9 @@ docker compose --profile test run --rm tests
 
 ## Tested
 
-- **27 November 2026, Windows 11 with Docker Desktop, a fresh clone:** all 61 checks of `node scripts/e2e.mjs --real` pass, with the fake LLM and with the real one. They cover a killed worker, `docker compose restart`, a Redis `FLUSHALL`, a new version uploaded mid-extraction, and no duplicate values. All 15 integration tests pass.
-- **By hand with the real model:** all 16 values match the sample files and every decoy is skipped. Invoice version 2 leaves exactly 2 values to check and carries 3 over.
-- **Not yet run in Docker:** the two screens were rebuilt on 28 November, after that run. They were checked in a browser against a stand-in API.
+- **28 November 2026, Windows 11 with Docker Desktop, `main` at `53f8711` with the rebuilt screens:** all 61 checks of `node scripts/e2e.mjs --real` pass, with the fake LLM and with the real one. They cover a killed worker, `docker compose restart`, a Redis `FLUSHALL`, a new version uploaded mid-extraction, and no duplicate values. All 15 integration tests and all 109 unit tests pass.
+- **By hand with the real model (`claude-opus-5-5`):** all 16 fields in `fixtures/expected-fields.json` come back, every value matches the PDF, and the one gap is `median_household_income`, which the report does not state. Every decoy is skipped. Invoice version 2 leaves exactly `due_date` and `total_amount` to check and carries 3 over.
+- **The screens by hand, in Docker, at 375, 800 and 1280 px:** every row of the table in [docs/testing.md](docs/testing.md) step 3 works, including an upload through the dialog. Nothing runs off the screen.
 
 The full results are at the end of [docs/testing.md](docs/testing.md).
 

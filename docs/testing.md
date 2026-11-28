@@ -111,6 +111,32 @@ That test run found seven problems in the first version of the screens. Both scr
 
 What this check does not cover:
 
-- It ran against a small stand-in API on a laptop with no Docker. The stand-in runs this repo's own parse, check and carry-over code with the fake LLM. The `web` image has not been built again since Tailwind CSS and Motion were added.
+- It ran against a small stand-in API on a laptop with no Docker. The stand-in runs this repo's own parse, check and carry-over code with the fake LLM. (The run of 28 November, below, covers the `web` image in Docker and the real LLM.)
 - Under 1024 px the document sits below the values. Choosing a value there does not scroll to its line in the document. The quote inside the value's own card is still next to the value.
 - The unit test count is now 109, not 112: helpers that the new screens no longer use were removed with their three tests.
+
+### Test run, 28 November 2026
+
+`main` at `53f8711`, after the screens were rebuilt. Windows 11 with Docker Desktop, the same machine as the 27 November run.
+
+- **`node scripts/e2e.mjs --real --keep`: all 61 checks pass.** This is the first Docker build of the `web` image with Tailwind CSS and Motion.
+- **Unit tests, lint and typecheck** (`pnpm turbo run lint typecheck test --force`, inside the built image): 20 of 20 tasks, 109 tests (core 55, api 27, worker 17, web 7, db 3). The web build warns that its one script file is 577 KB (183 KB gzipped).
+- **Integration tests:** 15 pass (db 10, worker 5).
+- **The fields against the brief.** `fixtures/expected-fields.json` and `fixtures/documents.json` have the same content as the brief's copies, and the four PDFs are byte for byte the same. The worker asks for every field in that file and stores exactly one row per field, so a field the model leaves out becomes a gap and cannot be dropped.
+- **Real LLM (`claude-opus-5-5`) against the PDFs, read by hand:**
+
+  | Document | Values |
+  | --- | --- |
+  | Invoice | `INV-2025-0847`, `2025-09-14`, `2025-10-14`, `MERIDIAN OFFICE SUPPLIES LLC`, `5230.29` |
+  | Lease | `Dana Okafor`, `2350.00`, `3525.00`, `2025-03-01`, `24` |
+  | Market report | `Q3 2025`, `Eastport-Harborview Submarket`, `4.2`, `1985`, `3.8`; `median_household_income` is a gap: "The document does not state a median household income." |
+
+  All 16 match the PDFs. Every quote is in the parsed text at its stored offsets. The decoys (Subtotal, the landlord, last quarter's 4.9%, the two-bedroom rent) are skipped.
+- **Invoice version 2 with the real LLM:** all five v1 values approved, then `invoice-001.v2.pdf` uploaded (202 in 110 ms). `due_date` (2025-11-13) and `total_amount` (6126.45) go back to pending, each with its v1 value and approval beside it. The other three are carried over. A review on a v1 value is refused with 409.
+- **The screens by hand, in Docker, at 375, 800 and 1280 px:** every row of the step 3 table works. The A and C keys, an empty correction blocked, a correction saved beside the LLM's value with its note, confetti on the last value, the read-only v1 view, the gap with its reason, the PDF tab with "Open full size", and an upload through the dialog: a text file is refused inside the dialog, and a PDF uploaded as a lease extracts by itself with all five values right. No page scrolls sideways at any width, and the tab labels stay on one line at 800 px.
+
+Small problems found, none of them blocking:
+
+- **The headline count is wrong while it rolls.** For about three to four seconds after a page opens, the big number shows a value on its way up, for example "3 values to check" beside "6 pending" on the market report. It then settles on the right number. The brief asks that a reviewer understand the page within five seconds.
+- **The upload dialog shows a green tick on any file,** a text file included, until the server refuses it. After that refusal, the error stays when a PDF is chosen, until Try again is pressed.
+- **The version switch does not say which version is selected** to a screen reader: the buttons have no `aria-pressed` or `aria-current`.
