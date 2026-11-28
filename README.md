@@ -45,6 +45,7 @@ docker compose --profile test run --rm tests
 - **28 November 2026, Windows 11 with Docker Desktop, `main` at `53f8711` with the rebuilt screens:** all 61 checks of `node scripts/e2e.mjs --real` pass, with the fake LLM and with the real one. They cover a killed worker, `docker compose restart`, a Redis `FLUSHALL`, a new version uploaded mid-extraction, and no duplicate values. All 15 integration tests and all 109 unit tests pass.
 - **By hand with the real model (`claude-opus-5-5`):** all 16 fields in `fixtures/expected-fields.json` come back, every value matches the PDF, and the one gap is `median_household_income`, which the report does not state. Every decoy is skipped. Invoice version 2 leaves exactly `due_date` and `total_amount` to check and carries 3 over.
 - **The screens by hand, in Docker, at 375, 800 and 1280 px:** every row of the table in [docs/testing.md](docs/testing.md) step 3 works, including an upload through the dialog. Nothing runs off the screen.
+- **Not yet run in Docker:** what was added after that run, on the evening of 28 November: the `other` type, values added by hand, and the screen changes listed at the end of [docs/testing.md](docs/testing.md). Their logic has unit tests (140 in all) and was tried in a browser against a stand-in API. `scripts/e2e.mjs` has six new checks for them that have not run yet.
 
 The full results are at the end of [docs/testing.md](docs/testing.md).
 
@@ -106,6 +107,13 @@ Short answers here; the reasoning and the options turned down are in [DECISIONS.
 - **Failures:** a version becomes `failed` with a reason, and a person presses Retry.
 - **Screen updates:** polling every 2 seconds, only while something is queued or extracting.
 - **Parsed text:** stored on the version row and never changed.
+
+## Beyond the brief
+
+Two small additions. Both go through the same checks as everything else, and neither changes how the three listed types are handled.
+
+- **An `other` type.** For a PDF that is not an invoice, a lease or a market report, there is no field list, so the model picks the key values. Its prompt says what a key value is and what to leave out. Every quote is still checked against the text, and a new version asks for the same field names again, so reviews carry over.
+- **A value added by hand.** When the model misses something, a reviewer can add it under the list. It is stored as a gap plus a correction, so the LLM's own value stays empty and nothing new was added to the schema. A quote is optional, but when given it must be in the document.
 
 ## Cut on purpose
 

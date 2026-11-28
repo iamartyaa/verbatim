@@ -125,12 +125,13 @@ All JSON. Errors are `{ "error": "plain words" }`.
 
 | Route | Does |
 | --- | --- |
-| `POST /documents` | Multipart: `type`, `file`, optional `title`. 400 if the type is unknown or the file does not start with `%PDF`; 413 over 10 MB. 202 with the document. |
+| `POST /documents` | Multipart: `type`, `file`, optional `title`. The type is a key of `expected-fields.json`, or `other` (section 7). 400 if the type is unknown or the file does not start with `%PDF`; 413 over 10 MB. 202 with the document. |
 | `POST /documents/:id/versions` | Multipart: `file`. Version is max + 1. 404 if no such document. 202. |
 | `GET /documents` | Every document with current version, status, error and progress. Not in the brief; the list screen needs it. |
 | `GET /documents/:id` | Current version, status, error, values once extracted, progress, and the list of versions. `?version=n` returns that version instead, with its own text, values and reviews. |
 | `GET /documents/:id/progress` | `{ total, pending, approved, corrected, carried_over }`. The four counts never overlap and add up to `total`. |
 | `POST /values/:id/review` | `{ "action": "approve" }` or `{ "action": "correct", "value": "…", "note": "…" }`. 400 if `correct` has no value. 409 if the value is not on the document's current version: older versions are read-only history. |
+| `POST /documents/:id/values` | A value the model missed, typed in by a reviewer: `{ "field", "value", "type"?, "evidence"?, "note"? }`. Current version only, and only once it is extracted (409). The name becomes snake_case and must be new on this version (409). The value must fit its type (400). A quote, when given, must be in this version's text, by the same rule as the model's quotes (400). 201 with the value. Not in the brief. |
 | `POST /documents/:id/retry` | Current version `failed` → `queued`, `attempts` 0, error cleared. 409 otherwise. Not in the brief; "retryable" needs it. |
 | `GET /documents/:id/versions/:n/file` | The original PDF, `application/pdf`, inline. For the Original PDF tab. |
 
@@ -162,6 +163,12 @@ These models reject a forced tool choice and a temperature setting, so use the S
 
 **Log.** Each try writes an ExtractionAttempt with the full prompt and the raw response.
 
+**The `other` type.** Not in the brief. A PDF that is not an invoice, a lease or a market report is uploaded as `other`, which has no list in `expected-fields.json`: the model picks the fields. It gets its own system text (`OPEN_SYSTEM` in `apps/worker/src/process.ts`), which says what a key value is (who, identifiers, dates, money, rates and quantities, short terms), what to leave out (table rows, boilerplate, anything worked out), how many to return (3 to 15) and how to name them (snake_case, one fact per field). The answer has one more key per field, `type`, one of the five. `readOpenAnswer` in `core` tidies the names, keeps each name once, stops at 20 fields, and drops a field the model added only to say it is missing. From there on the path is the same as for the listed types: the same four checks, the same carry-over, the same save. A quote that is not in the text is still a gap.
+
+**Asking again.** A version's question is the type's listed fields plus every field the previous extracted version had beyond that list: all fields of an `other` document, and any value a reviewer added by hand. They are asked for by the same name, so their reviews can carry over. Without this an `other` document would get new names on every version and lose every review.
+
+**Values added by hand.** Not in the brief. `POST /documents/:id/values` stores a gap (`value` null, `gap_reason` "Added by a reviewer. The model did not return this field.") and, in the same transaction, one review: a correction holding what the reviewer typed. So the rule "the LLM's value is never changed" holds, the value reads as `corrected`, and there is no new column or state. The reviewer's quote, if any, is stored as the evidence with its offsets.
+
 **Fake LLM.** `LLM_MODE=fake` swaps in a scripted client. Tests only. Never the default, never used by the seed.
 
 ## 8. Carry-over
@@ -172,6 +179,7 @@ For each field in the new version, with `P` the previous value for that field:
 
 - No previous version, or no `P` → `change = new`.
 - `P` has evidence, that evidence is still found in the new text (same whitespace rule), and the new value equals `P.value` → `change = unchanged`. Keep `P`'s quote as the evidence, located in the new text. If `P` has a review, copy its newest review onto the new value with `carried_from_review_id` set.
+- `P` was added by hand (no LLM value, but a quote and a correction): what the reviewer typed stands in for `P.value` in the rule above. So if the quote is still in the new text and the model now returns that same value, the review is carried over; if not, the value is pending with the reviewer's value beside it. A hand-added value with no quote is never carried: no evidence, no carry-over.
 - Both are gaps → `change = unchanged`, nothing carried. A gap has no evidence, so it is asked again.
 - Anything else → `change = changed`, no review, so it is pending.
 
@@ -183,11 +191,11 @@ Expected on the fixtures: after reviewing all five invoice values and uploading 
 
 The look comes from lomilabs.ai (fonts, ink, the blue, the easing curve) on a light ground. `.impeccable.md` has the design context and `apps/web/src/styles.css` has the theme and the colour rule. Components are beUI; the animated tab pill, liquid button, spinner and wordmark are Rare UI.
 
-- **Document list** (`/`): headline counting pending values beside one progress bar for everything; one card per document with a small page that acts out its status, a status badge, version, progress bar and one action (Review, Retry or Open); sorted by need. An upload panel under the top bar: type, file, button.
-- **Review** (`/documents/:id`): headline "N values to check"; "To check" group first, "Carried over" and "Checked" below; each card is value, quote, state and actions; Correct opens a form inside the row; gaps show their reason; changed values show the previous value and review. Right side: the parsed text with the selected quote highlighted, and an Original PDF tab (an iframe on the file route). A version switch shows older versions read-only. Keys: J/K move, A approve, C correct.
+- **Document list** (`/`): the documents on the left; on the right, a headline counting pending values above one progress bar for everything, which stays in place while the cards scroll; between the two, a rope that draws itself, leans toward a near pointer, and swings when the pointer crosses it. Under 1024 px it is one column with the count first and a plain line. One card per document with a small page that acts out its status, a status badge, version, progress bar and one action (Review, Retry or Open); sorted by need. An Upload button in the top bar opens the upload dialog: file, type (the three listed types and Other), button. A footer stuck to the bottom of the window names the author and links to the repo and to X.
+- **Review** (`/documents/:id`): headline "N values to check"; "To check" group first, "Carried over" and "Checked" below; each card is value, quote, state and actions; Correct opens a form inside the row; gaps show their reason; changed values show the previous value and review. Right side: the parsed text with the selected quote highlighted, and an Original PDF tab (an iframe on the file route). A version switch shows older versions read-only. Keys: J/K move, A approve, C correct. Scrolling the page moves the selection too, so the quote on the right follows the value being read. Under the list, "Add a value the model missed" opens a short form: name, value, type, optional quote and note.
 - Poll every 2 seconds while any document is `queued` or `extracting`; stop otherwise.
 - Approve updates the row at once and saves behind it.
-- One modal only: upload, which grows out of the Upload button and shrinks back into it. No side-stripe borders, one filled button per view. Motion says what changed (a count rolls, a bar grows, a card glides to its new group) and stops for people who ask for less motion.
+- One modal only: upload, which grows out of the Upload button and shrinks back into it. No side-stripe borders. Motion says what changed (a count rolls, a bar grows, a card glides to its new group) and stops for people who ask for less motion. Loops (the light on the rope, the ticking pages) run only while a value is still waiting. Green is kept for "a person approved this": an extracted document's badge and tick are neutral.
 
 Money is stored as plain digits; show values as stored. The quote beside it carries the currency sign. (The drawings show a formatted amount; the stored form wins.)
 

@@ -349,3 +349,30 @@ Each entry has the same shape: the question, the choice, what it gives, what it 
 
 - Hand-written CSS with no library. That was the first version. It was accurate and looked plain.
 - A stock component kit with its default theme. It looks like every other take-home.
+
+### D6. What about a PDF that is none of the three types?
+
+**Chosen:** A fourth upload type, `other`, with no field list. The model picks the key values, guided by a prompt that says what a key value is and what to leave out. Every answer then takes the same path as a listed type.
+
+- **Gives:** Any text PDF can be reviewed, not only the three sample kinds. The hallucination defence does not weaken: a quote that is not in the text is still a gap.
+- **Costs:** The fields are the model's choice, so two runs can pick different ones. A new version is therefore asked for the previous version's field names again, by name; without that, no review could carry over.
+- **Why:** The brief asks for "the document type's expected fields", and for a type with no list the honest reading is "let the model propose, let the person decide". It was added late, after the three listed types were tested, and it does not touch their path.
+
+**Not chosen:**
+
+- Letting the uploader type the field names. More work before every upload, and the reviewer can already add what is missing (D7).
+- Running `other` through the listed prompt with an empty list. That prompt says "return every listed field", so with no list it gives the model nothing to go on. (Not tried against the real model.)
+
+### D7. What if the model misses a value?
+
+**Chosen:** The reviewer adds it under the list. It is stored as a gap plus a correction: the LLM's value stays null, and what the reviewer typed is the row's first review.
+
+- **Gives:** No new table, column or state. "The LLM's value is never changed" stays true, and the screen, the progress counts and carry-over all work with no special case.
+- **Costs:** In the data, a hand-added value looks like a gap someone corrected. Only its reason text ("Added by a reviewer…") says where it came from.
+- **Why:** A correction on a gap is already how a reviewer says "the model found nothing, the answer is X". A quote is optional but, when given, must be in the document, so a person is held to the rule the model is held to. On a new version the field is asked for again; the review carries over only if the quote is still there and the model now gives the same value.
+
+**Not chosen:**
+
+- A `source` column on values. Cleaner to read, but a migration hours before the deadline, for something the reason text already says.
+- Storing what the reviewer typed as the LLM's value. It would make the log lie about what the model said.
+
