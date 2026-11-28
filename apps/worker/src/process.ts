@@ -29,7 +29,40 @@ export type Deps = {
   /** Null means real mode with no API key. */
   getLlm: () => LlmClient | null;
   leaseSeconds: number;
+  /** How long reading one PDF may take. Left out, it is PARSE_LIMIT_MS; tests shorten it. */
+  parseLimitMs?: number;
 };
+
+// 20 seconds to read the PDF plus 60 for the LLM is 80, inside the 90 second lease.
+const PARSE_LIMIT_MS = 20_000;
+export const PARSE_TOO_SLOW =
+  "Reading this PDF took too long, so it was stopped. Try a smaller or simpler file.";
+// Shown to the reviewer instead of the database's own words, which go to the worker's log.
+export const STORE_FAILED =
+  "Could not save the result to the database. Press Retry.";
+
+/** Marks an error that came from Postgres, not from the document or the LLM. */
+class StoreError extends Error {}
+const words = (error: unknown) =>
+  error instanceof Error ? error.message : String(error);
+const stored = <T>(call: Promise<T>): Promise<T> =>
+  call.catch((error) => {
+    throw new StoreError(words(error));
+  });
+
+/**
+ * Rejects with `message` when `work` takes longer than `ms`. The slow work is not stopped,
+ * only no longer waited for, so the worker can move on to the next document.
+ * ponytail: this catches a parse that stalls between steps. A parser stuck in a tight loop
+ * never lets the timer run; bounding that needs the parse in its own thread.
+ */
+function within<T>(ms: number, work: Promise<T>, message: string): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error(message)), ms);
+  });
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
+}
 
 export const NO_TEXT = "No text found in this PDF";
 // The worker reads the key from its own environment, so a new key in .env needs the
@@ -132,7 +165,11 @@ async function extract(claim: Claim, deps: Deps): Promise<void> {
   let parsedText: string | null = null;
   let attempt: AttemptLog | undefined;
   try {
-    const text = await deps.parsePdf(claim.fileBytes);
+    const text = await within(
+      deps.parseLimitMs ?? PARSE_LIMIT_MS,
+      deps.parsePdf(claim.fileBytes),
+      PARSE_TOO_SLOW,
+    );
     if (!text.trim()) return await fail(deps, claim, { error: NO_TEXT });
     parsedText = text;
 
@@ -147,11 +184,9 @@ async function extract(claim: Claim, deps: Deps): Promise<void> {
         parsedText,
       });
     }
-    // Read before the LLM call, because it shapes the question. It cannot change meanwhile:
-    // versions run in order, and an older version takes no new reviews once this one exists.
-    const previous = await deps.loadPreviousValues(
-      claim.documentId,
-      claim.version,
+    // Read before the LLM call, because the previous version's fields shape the question.
+    const previous = await stored(
+      deps.loadPreviousValues(claim.documentId, claim.version),
     );
     // Fields the last version had that the list does not: every field of an "other" document,
     // and any value a reviewer added by hand. They are asked for again, by the same name, so
@@ -192,19 +227,40 @@ async function extract(claim: Claim, deps: Deps): Promise<void> {
       return await fail(deps, claim, { error: BAD_SHAPE, parsedText, attempt });
     }
     const checked = deps.checkExtraction(read.expected, read.output, text);
-    const values = deps.carryOver(previous, checked, text);
-    const finished = await deps.finishVersion(claim, {
-      parsedText: text,
-      values,
-      attempt,
-    });
+    // Read again, just before the save. The previous version stays reviewable until this one
+    // is extracted, so a reviewer may have approved values while the LLM was working, and
+    // those reviews must be carried too.
+    const latest = await stored(
+      deps.loadPreviousValues(claim.documentId, claim.version),
+    );
+    const values = deps.carryOver(latest, checked, text);
+    const finished = await stored(
+      deps.finishVersion(claim, { parsedText: text, values, attempt }),
+    );
     if (!finished) logFencedOut(claim);
   } catch (error) {
-    await fail(deps, claim, {
-      error: error instanceof Error ? error.message : String(error),
-      parsedText,
-      attempt,
-    });
+    // A database error is not the document's fault and its wording is not for a reviewer:
+    // log the real words, store a plain reason.
+    const fromStore = error instanceof StoreError;
+    if (fromStore) {
+      console.error(
+        `worker: version ${claim.versionId}: database error: ${error.message}`,
+      );
+    }
+    try {
+      await fail(deps, claim, {
+        error: fromStore ? STORE_FAILED : words(error),
+        parsedText,
+        attempt,
+      });
+    } catch (again) {
+      // Postgres is still down, so not even the failure can be written. The row keeps its
+      // lease; when it runs out the sweeper puts the version back to queued and it is tried
+      // again. Nothing is lost and nothing is stuck.
+      console.error(
+        `worker: version ${claim.versionId}: could not record the failure, left for the sweeper: ${words(again)}`,
+      );
+    }
   }
 }
 
@@ -213,7 +269,7 @@ async function fail(
   claim: Claim,
   failure: Parameters<Deps["failVersion"]>[1],
 ): Promise<void> {
-  if (!(await deps.failVersion(claim, failure))) logFencedOut(claim);
+  if (!(await stored(deps.failVersion(claim, failure)))) logFencedOut(claim);
 }
 
 // A false from finish or fail means our lease ran out and a newer try owns the row.

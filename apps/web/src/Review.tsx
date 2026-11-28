@@ -160,8 +160,15 @@ export function Review() {
     );
 
   const d = doc.data;
-  const readOnly = d.version !== d.current_version;
+  // Two different questions. Is this the newest upload? Can this version be reviewed?
+  // They differ while a newer upload is queued, extracting or failed: the last extracted
+  // version stays open for review, so a slow or broken upload never stops the work.
+  const isCurrent = d.version === d.current_version;
+  const readOnly = d.version !== d.reviewable_version;
   const busy = d.status === "queued" || d.status === "extracting";
+  const newest = d.versions.at(-1);
+  // The version to send the reviewer to from a page that cannot be reviewed.
+  const open = d.reviewable_version;
 
   return (
     <main className={PAGE}>
@@ -234,7 +241,7 @@ export function Review() {
         </div>
       </div>
 
-      {readOnly && (
+      {d.status === "extracted" && readOnly && (
         <Alert variant="info" className="mt-6">
           <AlertIcon />
           <AlertContent>
@@ -251,6 +258,28 @@ export function Review() {
           </AlertContent>
         </Alert>
       )}
+      {/* An older version that can still be reviewed, because the newer upload is not ready. */}
+      {!readOnly && !isCurrent && newest && (
+        <Alert variant="info" className="mt-6">
+          <AlertIcon />
+          <AlertContent>
+            <AlertDescription>
+              Version {newest.version}{" "}
+              {newest.status === "failed"
+                ? "could not be read"
+                : "is still being read"}
+              . You can keep reviewing version {d.version}. What you check here
+              is carried over when version {newest.version} is ready.{" "}
+              <Link
+                to={`/documents/${id}`}
+                className="font-semibold underline underline-offset-2"
+              >
+                See version {newest.version}
+              </Link>
+            </AlertDescription>
+          </AlertContent>
+        </Alert>
+      )}
 
       {busy ? (
         <section className="grid place-items-center gap-7 py-24 text-center">
@@ -263,6 +292,9 @@ export function Review() {
           <p className="text-sm text-muted-foreground">
             Values will appear here once ready
           </p>
+          {open !== null && open !== d.version && (
+            <KeepReviewing id={id} version={open} />
+          )}
         </section>
       ) : d.status === "failed" ? (
         <section className="grid place-items-center gap-7 py-20">
@@ -276,7 +308,8 @@ export function Review() {
                 {retry.error ? ` ${retry.error.message}` : ""}
               </AlertDescription>
             </AlertContent>
-            {!readOnly && (
+            {/* Retry acts on the newest upload only. */}
+            {isCurrent && (
               <AlertAction>
                 <StatefulButton
                   size="sm"
@@ -289,11 +322,27 @@ export function Review() {
               </AlertAction>
             )}
           </Alert>
+          {open !== null && open !== d.version && (
+            <KeepReviewing id={id} version={open} />
+          )}
         </section>
       ) : (
         <Values doc={d} readOnly={readOnly} review={review} />
       )}
     </main>
+  );
+}
+
+/** Shown under a version that is waiting or failed: the way back to the one that can be reviewed. */
+function KeepReviewing({ id, version }: { id: string; version: number }) {
+  return (
+    <Link
+      to={`/documents/${id}?version=${version}`}
+      className="group inline-flex items-center gap-1 text-sm font-semibold text-brand-ink"
+    >
+      Keep reviewing version {version} meanwhile
+      <ArrowRight className="size-4 transition-transform duration-150 ease-lomi group-hover:translate-x-1" />
+    </Link>
   );
 }
 

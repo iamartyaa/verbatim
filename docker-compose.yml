@@ -92,6 +92,11 @@ services:
       redis:
         condition: service_healthy
     restart: unless-stopped
+    # On stop or restart the worker finishes the job it is on before it exits. Docker's
+    # default wait is 10 seconds, less than one LLM call (60 s limit), so a plain
+    # `docker compose restart` used to cut the job off and leave a 90 second lease behind.
+    # 75 seconds lets the call end. An idle worker still stops at once.
+    stop_grace_period: 75s
 
   web:
     build:

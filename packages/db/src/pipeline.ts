@@ -79,7 +79,8 @@ async function insertNextVersion(documentId: string, upload: Upload) {
 
 /**
  * Inserts the next version (highest + 1) as `queued`. Null when the document does not exist.
- * Two uploads at once must not get the same number: retry once on the unique-key conflict.
+ * Uploads at once must not get the same number: on the unique-key conflict, read the new
+ * highest and try again, a few times.
  */
 export async function createVersion(
   documentId: string,
@@ -87,18 +88,18 @@ export async function createVersion(
 ): Promise<{ versionId: string; version: number } | null> {
   const exists = await prisma.document.count({ where: { id: documentId } });
   if (exists === 0) return null;
-  try {
-    return await insertNextVersion(documentId, upload);
-  } catch (error) {
-    // P2002 is the unique (document_id, version) key: another upload took this number first.
-    // The second try reads the new highest. ponytail: one retry, a third upload in the same
-    // instant still gets an error.
-    if (
-      error instanceof Prisma.PrismaClientKnownRequestError &&
-      error.code === "P2002"
-    )
-      return insertNextVersion(documentId, upload);
-    throw error;
+  // P2002 is the unique (document_id, version) key: another upload took this number first.
+  // Each new try reads the new highest. Five tries cover five uploads in the same instant;
+  // a sixth gets the error, which is honest for a document that is being hammered.
+  for (let tries = 1; ; tries++) {
+    try {
+      return await insertNextVersion(documentId, upload);
+    } catch (error) {
+      const taken =
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === "P2002";
+      if (!taken || tries === 5) throw error;
+    }
   }
 }
 

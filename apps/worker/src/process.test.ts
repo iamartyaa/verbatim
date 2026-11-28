@@ -12,7 +12,9 @@ import {
   type Deps,
   NO_KEY,
   NO_TEXT,
+  PARSE_TOO_SLOW,
   processVersion,
+  STORE_FAILED,
 } from "./process.js";
 
 // processVersion with every collaborator faked: these tests check the order of the steps
@@ -181,6 +183,84 @@ describe("processVersion", () => {
     await expect(processVersion("v-1", deps)).resolves.toBe(true);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("taken over"));
     warn.mockRestore();
+  });
+
+  it("a PDF that takes too long to read: fails with a plain reason and the worker moves on", async () => {
+    const deps = makeDeps({
+      parsePdf: vi.fn(() => new Promise<string>(() => {})), // never answers
+      parseLimitMs: 10,
+    });
+    await expect(processVersion("v-1", deps)).resolves.toBe(true);
+    expect(deps.failVersion).toHaveBeenCalledWith(
+      claim,
+      expect.objectContaining({ error: PARSE_TOO_SLOW }),
+    );
+    expect(deps.finishVersion).not.toHaveBeenCalled();
+  });
+
+  it("the database fails during the save: a plain reason is stored, the real one is logged", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const deps = makeDeps({
+      finishVersion: vi.fn(async () => {
+        throw new Error("Can't reach database server at `postgres:5432`");
+      }),
+    });
+    await processVersion("v-1", deps);
+    const failure = vi.mocked(deps.failVersion).mock.calls[0]?.[1];
+    expect(failure?.error).toBe(STORE_FAILED);
+    // The LLM's answer is kept with the failure, so the call was not wasted for debugging.
+    expect(failure?.attempt?.rawResponse).toBe('{"raw":1}');
+    expect(error).toHaveBeenCalledWith(
+      expect.stringContaining("Can't reach database server"),
+    );
+    error.mockRestore();
+  });
+
+  it("the database is still down when the failure is recorded: no throw, left for the sweeper", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const down = async () => {
+      throw new Error("Connection terminated");
+    };
+    const deps = makeDeps({
+      finishVersion: vi.fn(down),
+      failVersion: vi.fn(down),
+    });
+    await expect(processVersion("v-1", deps)).resolves.toBe(true);
+    expect(error).toHaveBeenCalledWith(
+      expect.stringContaining("left for the sweeper"),
+    );
+    error.mockRestore();
+  });
+
+  it("carries reviews made while the LLM was working: the previous values are read again before the save", async () => {
+    const reviewedMeanwhile = [
+      {
+        id: "p1",
+        field: "invoice_number",
+        fieldType: "string" as const,
+        value: "INV-1",
+        evidence: "Invoice Number: INV-1",
+        review: {
+          id: "r1",
+          action: "approve" as const,
+          correctedValue: null,
+          note: null,
+        },
+      },
+    ];
+    const first = [{ ...reviewedMeanwhile[0]!, review: null }];
+    const loadPreviousValues = vi
+      .fn()
+      .mockResolvedValueOnce(first)
+      .mockResolvedValueOnce(reviewedMeanwhile);
+    const deps = makeDeps({ loadPreviousValues });
+    await processVersion("v-1", deps);
+    expect(loadPreviousValues).toHaveBeenCalledTimes(2);
+    expect(deps.carryOver).toHaveBeenCalledWith(
+      reviewedMeanwhile,
+      checked,
+      TEXT,
+    );
   });
 
   it("asks again for a field the last version had outside the list", async () => {

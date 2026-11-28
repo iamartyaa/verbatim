@@ -116,8 +116,15 @@ export type VersionSummary = {
  * `version`, `status`, `error`, `progress`, `parsed_text` and `values` all belong to that version.
  */
 export type DocumentDetail = DocumentSummary & {
-  /** The highest version number. Reviews are only accepted when `version` equals this. */
+  /** The highest version number: the newest upload, whatever its status. */
   current_version: number;
+  /**
+   * The newest version that is `extracted`, or null when none is yet. Reviews and values
+   * added by hand are accepted on this version only. It equals `current_version` except
+   * while a newer upload is still queued, extracting or failed: then the last extracted
+   * version stays open, so a slow or broken upload never stops the reviewer working.
+   */
+  reviewable_version: number | null;
   versions: VersionSummary[];
   file_name: string;
   /** Null until the version has been parsed. */

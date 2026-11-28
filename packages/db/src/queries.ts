@@ -176,6 +176,10 @@ export async function getDocument(
     error: row.error,
     progress: progressOf(values),
     current_version: current.version,
+    // The list is in version order, so the last extracted one is the newest.
+    reviewable_version:
+      document.versions.filter((v) => v.status === "extracted").at(-1)
+        ?.version ?? null,
     versions: document.versions.map((v) => ({
       version: v.version,
       status: v.status,
@@ -223,13 +227,28 @@ export async function getVersionFile(
   );
 }
 
+/**
+ * The one version of a document that takes reviews and added values: its newest `extracted`
+ * version. Not simply the newest upload. While version 2 is queued, extracting or failed,
+ * version 1 is still the last thing a person can check, and locking it would stop all review
+ * of the document until someone fixed the upload. Once version 2 is extracted it takes over,
+ * and version 1 becomes read-only history. Null when nothing is extracted yet.
+ */
+function reviewableVersion(documentId: string) {
+  return prisma.documentVersion.findFirst({
+    where: { documentId, status: "extracted" },
+    orderBy: { version: "desc" },
+    select: { id: true, version: true, parsedText: true },
+  });
+}
+
 // The id comes from a URL. Postgres throws on a malformed uuid, and that should read as "no such value".
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * Appends a review and returns the value as it now reads. Reviews are append-only: the newest wins.
  * "not_found" when the value does not exist; "not_current" when it belongs to a version that is
- * not its document's current one (older versions are read-only history).
+ * not its document's reviewable one (see reviewableVersion; older versions are read-only history).
  */
 export async function addReview(
   valueId: string,
@@ -242,14 +261,12 @@ export async function addReview(
   });
   if (!value) return "not_found";
 
-  const newest = await prisma.documentVersion.findFirst({
-    where: { documentId: value.version.documentId },
-    orderBy: { version: "desc" },
-    select: { version: true },
-  });
-  // ponytail: check-then-insert; a version uploaded in between lets one review land on the
-  // old version. Harmless: that version is not yet extracted, so carry-over still sees it.
-  if (newest?.version !== value.version.version) return "not_current";
+  const open = await reviewableVersion(value.version.documentId);
+  // ponytail: check-then-insert. A review can land on this version in the instant after a
+  // newer one finishes extracting. The worker reads the reviews just before it saves, so the
+  // window is milliseconds; a review that falls in it stays on the old version and the value
+  // shows as pending on the new one. A row lock on the document would close it.
+  if (open?.version !== value.version.version) return "not_current";
 
   await prisma.review.create({
     data: {
@@ -274,7 +291,7 @@ export async function addReview(
  *
  * The outcomes other than the new value:
  *  "not_found"  no such document
- *  "not_ready"  its current version is not extracted yet, so there is no text to check against
+ *  "not_ready"  no version of it is extracted yet, so there is no text to check against
  *  "bad_name"   the name has no letter or digit
  *  "exists"     this version already has a value with that name
  *  "bad_value"  the value is not written the way its type is stored
@@ -292,15 +309,13 @@ export async function addValue(
   | "bad_value"
   | "bad_quote"
 > {
-  const current = await prisma.documentVersion.findFirst({
-    where: { documentId },
-    orderBy: { version: "desc" },
-    select: { id: true, status: true, parsedText: true },
-  });
-  if (!current) return "not_found";
-  if (current.status !== "extracted" || current.parsedText === null) {
-    return "not_ready";
+  // The same version reviews go to, so "add a value" is never offered where it cannot work.
+  const current = await reviewableVersion(documentId);
+  if (!current) {
+    const exists = await prisma.document.count({ where: { id: documentId } });
+    return exists === 0 ? "not_found" : "not_ready";
   }
+  if (current.parsedText === null) return "not_ready";
   const field = fieldName(request.field);
   if (!field) return "bad_name";
   if (!fitsType(request.value, request.type)) return "bad_value";

@@ -15,6 +15,7 @@ import {
 } from "../src/pipeline.js";
 import {
   addReview,
+  addValue,
   getDocument,
   getProgress,
   getVersionFile,
@@ -401,7 +402,12 @@ test("getDocument, addReview and progress across two versions", async () => {
     corrected: 0,
     carried_over: 0,
   });
-  expect(await addReview(inv.id, { action: "approve" })).toBe("not_current");
+  // But version 1 is still the newest EXTRACTED version, so it still takes reviews: a queued
+  // or failed upload must not stop the reviewer working on what is already there.
+  expect((await getDocument(v1.documentId, 1))?.reviewable_version).toBe(1);
+  expect(await addReview(inv.id, { action: "approve" })).toMatchObject({
+    state: "approved",
+  });
 
   await finishVersion(await claimed(v2.versionId), {
     parsedText: "v2 text",
@@ -428,8 +434,11 @@ test("getDocument, addReview and progress across two versions", async () => {
   expect(d2).toMatchObject({
     version: 2,
     current_version: 2,
+    reviewable_version: 2,
     parsed_text: "v2 text",
   });
+  // Now that version 2 is extracted it takes over, and version 1 is read-only history.
+  expect(await addReview(inv.id, { action: "approve" })).toBe("not_current");
   expect(d2?.versions.map((v) => [v.version, v.status])).toEqual([
     [1, "extracted"],
     [2, "extracted"],
@@ -472,4 +481,86 @@ test("getDocument, addReview and progress across two versions", async () => {
     status: "extracted",
     progress: d2?.progress,
   });
+});
+
+test("addValue: a gap plus a correction, on the version that takes reviews", async () => {
+  const added = {
+    field: "Payment terms",
+    type: "string",
+    value: "Net 30",
+  } as const;
+  expect(await addValue("doc-missing", added)).toBe("not_found");
+
+  const v1 = await upload();
+  // Nothing is extracted yet, so there is no text to check a quote against.
+  expect(await addValue(v1.documentId, added)).toBe("not_ready");
+
+  await finishVersion(await claimed(v1.versionId), {
+    parsedText: "INVOICE\nPayment Terms:   Net 30\nTotal: 100",
+    values: [value("total_amount", "100")],
+    attempt: ATTEMPT,
+  });
+
+  const made = await addValue(v1.documentId, {
+    ...added,
+    // Spacing differs from the text; the quote check ignores runs of spaces, as for the model.
+    evidence: "Payment Terms: Net 30",
+    note: "Clause 2",
+  });
+  // The LLM's own value stays empty; what was typed is the first review, a correction.
+  expect(made).toMatchObject({
+    field: "payment_terms",
+    value: null,
+    effective_value: "Net 30",
+    evidence: "Payment Terms:   Net 30",
+    state: "corrected",
+    review: { action: "correct", corrected_value: "Net 30", note: "Clause 2" },
+  });
+  expect(await getProgress(v1.documentId)).toMatchObject({
+    total: 2,
+    corrected: 1,
+  });
+
+  expect(
+    await addValue(v1.documentId, { ...added, field: "payment_terms" }),
+  ).toBe("exists");
+  expect(
+    await addValue(v1.documentId, {
+      field: "pets",
+      type: "string",
+      value: "none",
+      evidence: "no pets anywhere",
+    }),
+  ).toBe("bad_quote");
+  expect(
+    await addValue(v1.documentId, {
+      field: "fee",
+      type: "money",
+      value: "lots",
+    }),
+  ).toBe("bad_value");
+  expect(
+    await addValue(v1.documentId, { field: "!!!", type: "string", value: "x" }),
+  ).toBe("bad_name");
+
+  // A newer upload that is not extracted yet does not close version 1.
+  await createVersion(v1.documentId, { fileName: "b.pdf", fileBytes: PDF });
+  expect(
+    await addValue(v1.documentId, {
+      field: "notes",
+      type: "string",
+      value: "late",
+    }),
+  ).toMatchObject({ field: "notes", state: "corrected" });
+  expect((await getDocument(v1.documentId, 1))?.values).toHaveLength(3);
+});
+
+test("createVersion: five uploads at the same instant all get their own number", async () => {
+  const v1 = await upload();
+  const made = await Promise.all(
+    Array.from({ length: 5 }, () =>
+      createVersion(v1.documentId, { fileName: "b.pdf", fileBytes: PDF }),
+    ),
+  );
+  expect(made.map((m) => m?.version).sort()).toEqual([2, 3, 4, 5, 6]);
 });
