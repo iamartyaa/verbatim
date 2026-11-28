@@ -4,7 +4,45 @@ PDFs go in, an LLM pulls out the key values, and a person checks each value agai
 
 This is a take-home assignment for Lomi Labs. The brief is at [Lomi-Labs/take-home-assignment](https://github.com/Lomi-Labs/take-home-assignment).
 
-[docs/spec.md](docs/spec.md) has the full design and [DECISIONS.md](DECISIONS.md) has the reason for each choice.
+[docs/spec.md](docs/spec.md) has the full design, [DECISIONS.md](DECISIONS.md) has the reason for each choice, and [docs/flows.md](docs/flows.md) shows how data moves between the browser, the API, Postgres, Redis, the worker and the LLM, one diagram per flow.
+
+## What it looks like
+
+Screenshots of a local run on the three sample documents.
+
+**Reviewing a revised invoice.** Version 2 of the invoice has just been extracted.
+
+![The review screen for invoice version 2](docs/screens/2-review.png)
+
+1. Every version stays readable. Older ones are read-only.
+2. A value whose evidence changed is back to check, with what version 1 said and how it was reviewed.
+3. The quote behind the selected value, highlighted in the document's own text.
+4. Values whose evidence did not change keep their review and are marked carried over.
+5. A new version is uploaded from here.
+
+**The document list.**
+
+![The document list](docs/screens/1-documents.png)
+
+1. How many values need a person, across every document.
+2. One bar for all of them: approved, corrected, carried over, pending.
+3. One card per document: status, version, progress, and what to do next.
+4. Upload a new document.
+
+**A gap and a correction.** The market report never states a median household income.
+
+![A gap with its reason, and a corrected value](docs/screens/3-gap-and-correction.png)
+
+1. A field the model could not find is a gap with a reason. It is never hidden and never guessed.
+2. A correction sits beside the LLM's value, which stays visible, with the reviewer's note.
+3. The corrected value's quote, still shown in the text.
+
+**Uploading.**
+
+![The upload dialog](docs/screens/4-upload.png)
+
+1. Drop a PDF. The file is checked before it is sent.
+2. The three types from the brief, or Other, where the model picks the key values.
 
 ## Run it
 
@@ -39,12 +77,13 @@ $env:LLM_MODE = "fake"; docker compose up    # PowerShell
 
 ### Try what the brief says it will test
 
-To make "mid-extraction" easy to hit, slow the fake LLM down and restart only the worker:
+To make "mid-extraction" easy to hit, slow the fake LLM down. In `.env`, set `LLM_MODE=fake` and `FAKE_LLM_DELAY_MS=20000`, then make the worker again so it reads them:
 
 ```sh
-LLM_MODE=fake FAKE_LLM_DELAY_MS=20000 docker compose up -d worker
-# PowerShell: $env:LLM_MODE = "fake"; $env:FAKE_LLM_DELAY_MS = "20000"; docker compose up -d worker
+docker compose up -d worker
 ```
+
+Put the switches in `.env`, not on the command line. The worker reads them from its environment, so a later `docker compose up` without them would quietly make it again in real-LLM mode.
 
 | Test | Do this, right after an upload | What happens |
 | --- | --- | --- |
@@ -52,7 +91,8 @@ LLM_MODE=fake FAKE_LLM_DELAY_MS=20000 docker compose up -d worker
 | A restart loses no work | `docker compose restart` | The document ends Extracted |
 | A killed container | `docker compose kill worker`, then `docker compose up -d worker` | Extracted again within about 100 seconds: the dead worker's 90-second claim has to run out first |
 | A Redis flush | `docker compose exec redis redis-cli FLUSHALL`, then `docker compose restart` | No value, review or status is lost; anything unfinished finishes |
-| A failure is a state | Set `FAKE_LLM_FAIL=1` the same way, then upload | Failed, with a reason and a Retry button |
+| Redis is down | `docker compose stop redis`, upload a PDF, then `docker compose start redis` | The upload still answers at once and waits as Queued. It extracts within about 10 seconds of Redis coming back |
+| A failure is a state | Set `FAKE_LLM_FAIL=1` in `.env` the same way, then upload | Failed, with a reason and a Retry button. Empty the switch, `docker compose up -d worker`, press Retry: Extracted |
 | A new version mid-extraction | "Add new version" while the first is still Extracting | Accepted and queued; the versions extract in order |
 
 ### Check it with one command

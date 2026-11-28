@@ -24,6 +24,8 @@ curl -s http://localhost:3000/health      # {"status":"ok"}
 curl -s http://localhost:3000/documents   # three documents: doc-invoice-001, doc-lease-001, doc-report-001
 ```
 
+If you started with `LLM_MODE=fake` on the command line, pass it on every later `docker compose up` too, or put it in `.env`.
+
 The screen is at `http://localhost:8080`. The same API is behind it at `http://localhost:8080/api/`. Within about a minute each document's `status` goes `queued`, `extracting`, `extracted`.
 
 Stop it with `docker compose down`. Add `-v` to also delete the database.
@@ -41,16 +43,16 @@ Stop it with `docker compose down`. Add `-v` to also delete the database.
 
 ## 3. Try one behaviour by hand
 
-The fake LLM has three switches, read by the worker on every call. Set them, then restart only the worker: `docker compose up -d worker`. (PowerShell: `$env:NAME = "value"` before the command.)
+The fake LLM has three switches. Set them **in `.env`**, then make the worker again so it reads them: `docker compose up -d worker`. Do not pass them on the command line for one command only: the worker reads them from its environment, so a later `docker compose up` without them quietly makes it again in real-LLM mode.
 
 | To see | Do | Expect |
 | --- | --- | --- |
-| An upload never waits for the LLM | `LLM_MODE=fake FAKE_LLM_DELAY_MS=20000 docker compose up -d worker`, then upload (section 4) | `202` in well under a second; `status` is `queued` or `extracting`; `extracted` about 20 s later |
+| An upload never waits for the LLM | `.env`: `LLM_MODE=fake`, `FAKE_LLM_DELAY_MS=20000`. `docker compose up -d worker`, then upload (section 4) | `202` in well under a second; `status` is `queued` or `extracting`; `extracted` about 20 s later |
 | A restart loses no work | During those 20 s: `docker compose restart` | The document ends `extracted`. Never stuck on `extracting` |
 | A killed worker recovers | During those 20 s: `docker compose kill worker && docker compose up -d worker` | `extracted` again within about 100 s (the 90 s lease, plus one 10 s sweep) |
 | A Redis flush is not a disaster | `docker compose exec redis redis-cli FLUSHALL`, then `docker compose restart` | Every value and review is still there; anything unfinished finishes |
-| A failure is a state | `LLM_MODE=fake FAKE_LLM_FAIL=1 docker compose up -d worker`, upload | `failed` with an `error`. Clear the switch, restart the worker, `POST /documents/:id/retry`: `extracted` |
-| A made-up quote becomes a gap | `LLM_MODE=fake FAKE_LLM_BAD_QUOTE=due_date docker compose up -d worker`, upload an invoice | `due_date` has `value: null` and a `gap_reason` that says the quote was not found |
+| A failure is a state | `.env`: `LLM_MODE=fake`, `FAKE_LLM_FAIL=1`. `docker compose up -d worker`, upload | `failed` with an `error`. Empty the switch in `.env`, `docker compose up -d worker` again, `POST /documents/:id/retry`: `extracted` |
+| A made-up quote becomes a gap | `.env`: `LLM_MODE=fake`, `FAKE_LLM_BAD_QUOTE=due_date`. `docker compose up -d worker`, upload an invoice | `due_date` has `value: null` and a `gap_reason` that says the quote was not found |
 | No duplicate values, ever | `docker compose exec postgres psql -U verbatim -d verbatim -c "select version_id, field, count(*) from extracted_values group by 1,2 having count(*) > 1;"` | 0 rows |
 | The prompt and raw answer are kept | `docker compose exec postgres psql -U verbatim -d verbatim -c "select attempt, model, length(prompt), length(raw_response), error from extraction_attempts order by started_at desc limit 5;"` | One row per try |
 
