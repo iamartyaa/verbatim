@@ -5,7 +5,7 @@ Verbatim is a take-home assignment with a fixed design and a hard deadline. Read
 1. `docs/spec.md` — what to build. Section 13 lists the build blocks and the check that ends each one.
 2. `DECISIONS.md` — why each choice was made. If the spec and this file disagree, this file wins and the spec gets fixed.
 3. `.impeccable.md` — design context for any screen work.
-4. `README.md` — its Status table says which blocks are done.
+4. `README.md` — its Tested section says what has been run, and where.
 
 ## Commands
 
@@ -26,7 +26,7 @@ Tests that need Postgres and Redis run against the compose services, on the `ver
 - **Finish means checked.** Run the block's check from the spec. If something could not be run, say so plainly.
 - **Smallest thing that meets the spec.** No abstraction with one user, no code for later.
 - **Say why.** Every line has to be explained in an interview, so give the reason for each choice that is not obvious, in a comment or in the reply.
-- **Keep the README true.** Update its Status table when a block lands. Remove the table when the last one does.
+- **Keep the README true.** When a test run changes what is proven, update its Tested section and the results at the end of `docs/testing.md`.
 - **Check docs before pinning.** Prisma, BullMQ, unpdf and the Anthropic SDK change often. Pin exact versions.
 
 ## Hard rules

@@ -4,48 +4,6 @@ PDFs go in, an LLM pulls out the key values, and a person checks each value agai
 
 This is a take-home assignment for Lomi Labs. The brief is at [Lomi-Labs/take-home-assignment](https://github.com/Lomi-Labs/take-home-assignment).
 
-## Status
-
-The work is built in blocks. This table is updated as each block lands and is removed when the last one does.
-
-| Block | What | State |
-| --- | --- | --- |
-| 1 | Monorepo, schema, migration, seed, compose, `GET /documents` | Done. Passes the end-to-end check. |
-| 2 | Upload, queue, claim, sweeper, failure and retry | Done. Passes the end-to-end check. |
-| 3 | PDF parsing, LLM extraction, evidence check | Done. Passes with the fake LLM and with the real one. |
-| 4 | Reviews, progress, carry-over between versions | Done. Passes with the fake LLM and with the real one. |
-| 5 | Review screen | Done, then rebuilt on 28 November after the test run below. The rebuilt screens have not run in Docker yet. |
-
-### Test run, 27 November 2026
-
-A fresh clone of `main`, on Windows 11 with Docker Desktop (engine 29.9, compose v5.7).
-
-- **`node scripts/e2e.mjs --real --keep`: all 61 checks pass.** The fake LLM pass covers the seed, an upload answering 202 in 55 ms, an LLM failure ending `failed` and Retry fixing it, a made-up quote becoming a gap, approve and correct, invoice version 2 leaving exactly `due_date` and `total_amount` pending with three carried over, version 1 still readable and read-only, a killed worker, `docker compose restart`, Redis `FLUSHALL` plus restart, a second version uploaded mid-extraction, and no duplicate values. The real LLM pass extracts all three documents within 3 minutes, every quote sits at its stored offsets, and the market report's only gap is `median_household_income`.
-- **Unit tests, lint and typecheck** (`pnpm turbo run lint typecheck test`, inside the built image): 20 of 20 tasks, 112 tests (core 55, api 27, worker 17, web 10, db 3).
-- **Integration tests** (`docker compose --profile test run --rm tests`): 15 pass (db 10, worker 5).
-- **Real LLM (`claude-opus-5-5`) by hand:** all 16 values match the sample files, and the model skips every decoy (Subtotal, the landlord, last quarter's 4.9% vacancy). The lease's "twenty-four (24) months" quote spans a line break and still matches. Approving all five invoice values and uploading `invoice-001.v2.pdf` gives 2 pending and 3 carried over. The issue date carries over although every line below the new heading has moved. The model returns the vendor as "MERIDIAN OFFICE SUPPLIES LLC", as the PDF heading prints it.
-- **API errors by hand:** a non-PDF is 400, an unknown type is 400, a version for a missing document is 404, a correction with no value is 400, and the file route serves `application/pdf`.
-
-### The review screen was reworked, 28 November 2026
-
-The test run above found seven problems in the first version of the screens. Both screens were then rebuilt (see D5 in [DECISIONS.md](DECISIONS.md)). Each problem was checked again by hand in a browser at 375, 800 and 1280 px.
-
-| Problem found on 27 November | Now |
-| --- | --- |
-| Phone width (375 px) was broken: columns cut off, nothing stacked. | Fixed. The list is one card per document. The review page is one column under 1024 px. Nothing runs off the screen. |
-| The value column was too narrow on a desktop. | Fixed. A quote box is 538 px wide at 1280 px, so "Invoice Number: INV-2025-0847" stays on one line and `median_household_income` fits in its chip. |
-| The parsed text did not wrap. | Fixed. Long lines wrap. There is no sideways scrollbar. |
-| The Original PDF tab was unreadable. | Better. The page now fills the panel's width and the viewer's thumbnail strip is hidden. "Open full size" opens the PDF in a new tab. |
-| Everything was loud. | Fixed. A plain pending value has no badge; the "To check" heading says it. A badge now means something extra: a gap, or a value that changed in this version. The version switch and the document tabs are a soft tint. The one filled button on the page is Approve. |
-| Rows jumped when selected or when the Correct form opened. | Fixed. The quote box stays where it is in both cases. |
-| The tab labels wrapped at 800 px. | Fixed. Each label is one line. |
-
-What this check does not cover:
-
-- It ran against a small stand-in API on a laptop with no Docker. The stand-in runs this repo's own parse, check and carry-over code with the fake LLM. The `web` image has not been built again since Tailwind CSS and Motion were added.
-- Under 1024 px the document sits below the values. Choosing a value there does not scroll to its line in the document. The quote inside the value's own card is still next to the value.
-- The unit test count is now 109, not 112: helpers that the new screens no longer use were removed with their three tests.
-
 [docs/spec.md](docs/spec.md) has the full design and [DECISIONS.md](DECISIONS.md) has the reason for each choice.
 
 ## Run it
@@ -81,6 +39,14 @@ The integration tests alone, against a separate `verbatim_test` database and Red
 ```sh
 docker compose --profile test run --rm tests
 ```
+
+## Tested
+
+- **27 November 2026, Windows 11 with Docker Desktop, a fresh clone:** all 61 checks of `node scripts/e2e.mjs --real` pass, with the fake LLM and with the real one. They cover a killed worker, `docker compose restart`, a Redis `FLUSHALL`, a new version uploaded mid-extraction, and no duplicate values. All 15 integration tests pass.
+- **By hand with the real model:** all 16 values match the sample files and every decoy is skipped. Invoice version 2 leaves exactly 2 values to check and carries 3 over.
+- **Not yet run in Docker:** the two screens were rebuilt on 28 November, after that run. They were checked in a browser against a stand-in API.
+
+The full results are at the end of [docs/testing.md](docs/testing.md).
 
 ## Layout
 
