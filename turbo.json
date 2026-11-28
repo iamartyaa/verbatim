@@ -1,10 +1,6 @@
 {
   "$schema": "https://turborepo.dev/schema.json",
-  "globalDependencies": [
-    "biome.json",
-    "tsconfig.base.json",
-    "fixtures/**"
-  ],
+  "globalDependencies": ["biome.json", "tsconfig.base.json", "fixtures/**"],
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
@@ -21,6 +17,11 @@
       "cache": false,
       "passThroughEnv": ["DATABASE_URL", "REDIS_URL"]
     },
-    "lint": {}
+    "lint": {
+      "dependsOn": ["//#lint:root"]
+    },
+    "//#lint:root": {
+      "inputs": ["*.json", "*.yaml", "scripts/**"]
+    }
   }
 }
