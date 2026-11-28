@@ -57,7 +57,7 @@ You need Docker (Desktop, or Engine with Compose v2) and an Anthropic API key. N
    ```sh
    docker compose up
    ```
-   The first build takes a few minutes. This starts Postgres, Redis, the migrations and seed, the API, the worker and the review screen.
+   The first build takes a few minutes. This starts Postgres, Redis, the migrations and seed, the API, the worker and the review screen. After a `git pull`, use `docker compose up --build`, so the images are built again from the new code.
 4. Open `http://localhost:8080`. The three sample documents are there, and within about a minute each goes from Queued to Extracted by itself.
 
 No key? Use the scripted fake LLM. It costs nothing and knows the three sample documents:
@@ -125,10 +125,10 @@ An AI agent can run and check all of this from [AGENTS.md](AGENTS.md), which has
 
 ## Tested
 
-- **28 November 2026, Windows 11 with Docker Desktop, `main` at `53f8711` with the rebuilt screens:** all 61 checks of `node scripts/e2e.mjs --real` pass, with the fake LLM and with the real one. They cover a killed worker, `docker compose restart`, a Redis `FLUSHALL`, a new version uploaded mid-extraction, and no duplicate values. All 15 integration tests and all 109 unit tests pass.
-- **By hand with the real model (`claude-opus-5-5`):** all 16 fields in `fixtures/expected-fields.json` come back, every value matches the PDF, and the one gap is `median_household_income`, which the report does not state. Every decoy is skipped. Invoice version 2 leaves exactly `due_date` and `total_amount` to check and carries 3 over.
-- **The screens by hand, in Docker, at 375, 800 and 1280 px:** every row of the table in [docs/testing.md](docs/testing.md) step 3 works, including an upload through the dialog. Nothing runs off the screen.
-- **Not yet run in Docker:** what was added after that run, on the evening of 28 November: the `other` type, values added by hand, and the screen changes listed at the end of [docs/testing.md](docs/testing.md). Their logic has unit tests (140 in all) and was tried in a browser against a stand-in API. `scripts/e2e.mjs` has six new checks for them that have not run yet.
+- **28 November 2026, evening, Windows 11 with Docker Desktop, `main` at `997857b`:** all 67 checks of `node scripts/e2e.mjs --real` pass, with the fake LLM and with the real one. They cover the seed, an instant upload, a failure and Retry, a made-up quote, reviews, carry-over, a killed worker, `docker compose restart`, a Redis `FLUSHALL`, a new version uploaded mid-extraction, no duplicate values, the `other` type, a value added by hand, and the integration tests.
+- **By hand with the real model (`claude-opus-5-5`), earlier that day at `53f8711`:** all 16 fields in `fixtures/expected-fields.json` come back, every value matches the PDF, and the one gap is `median_household_income`, which the report does not state. Every decoy is skipped. Invoice version 2 leaves exactly `due_date` and `total_amount` to check and carries 3 over.
+- **The screens by hand, in Docker, at 375, 800 and 1280 px, also at `53f8711`:** every row of the table in [docs/testing.md](docs/testing.md) step 3 works, including an upload through the dialog. The layout changes made after that (documents on the left, the footer, the add-a-value form) were checked in a browser against a stand-in API, not in Docker.
+- **Not yet run in Docker:** the five fixes that came after `997857b`: the last extracted version staying reviewable, the plain reason on a database error, the time limit on reading a PDF, the worker's 75 second stop grace, and the retry on clashing uploads. They have unit tests (144 in all), and the 12 database integration tests pass against a real local Postgres.
 
 The full results are at the end of [docs/testing.md](docs/testing.md).
 

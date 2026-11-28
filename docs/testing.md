@@ -143,18 +143,25 @@ Small problems found, none of them blocking:
 
 ### Added after that run, 28 November 2026, evening
 
-None of this has run in Docker yet. It was built on a laptop with no Docker and checked there with unit tests (140: core 64, api 31, worker 22, web 20, db 3) and in a browser against the stand-in API, which runs this repo's own parse, check and carry-over code with the fake LLM.
+This was built on a laptop with no Docker and first checked there with unit tests (140: core 64, api 31, worker 22, web 20, db 3) and in a browser against the stand-in API, which runs this repo's own parse, check and carry-over code with the fake LLM.
 
 - **The `other` upload type** (docs/spec.md section 7). Unit tests cover the open answer reader, the prompt, the worker's path and the fake model's open mode. The real model has not been asked an open question yet.
 - **Values added by hand**, `POST /documents/:id/values`. Unit tests cover the route's statuses and the carry-over rule. The database function `addValue` has no integration test yet.
-- **`scripts/e2e.mjs` step 13b**: six new checks for the two points above, so a full run now has 67. They have not run.
+- **`scripts/e2e.mjs` step 13b**: six new checks for the two points above, so a full run now has 67. They passed in Docker later that evening; see the next section.
 - **Screens:** documents on the left and the progress on the right with a rope between them; the selection follows the reviewer's own scroll on the review screen; a footer; a retry icon on "Try again"; a tick on a document only once all of its values are checked.
 - **Fixes from a first-time-user walk-through:** a bad Money value now gets "This type needs a number, like 5230.29." instead of "The value cannot be empty"; a selected row stops clear of the header and footer; an old version is headed "Version N, read-only"; a value added by hand is labelled "Added by hand".
 - **Fixes from a review against common UX rules:** keys no longer act behind the upload dialog; the version switch and the document tabs show keyboard focus; a failed save shows its error on its own row; a wheel inside the document text no longer scrolls the page; the "Extracted" badge and tick are neutral, because green means approved; the waiting text is readable; the key hints sit above the list; tabbing onto a row selects it; switching version no longer blanks the screen.
 
+### Test run, 28 November 2026, evening
+
+`main` at `997857b`, on the same Windows 11 machine with Docker Desktop.
+
+- **`node scripts/e2e.mjs --real`: all 67 checks pass.** This is the first Docker run of step 13b: an upload of type `other` is extracted, a value added by hand answers 201 as `corrected` with the LLM's value left empty, the same name again is 409, a quote that is not in the document is 400, version 2 asks for the same two fields by name, and the hand-added value is carried over once the model agrees with it.
+- **It also found a fault in the setup.** Postgres and Redis had been moved to host ports 54320 and 63790 that evening. After a reboot `docker compose up` failed with "ports are not available ... forbidden by its access permissions": Windows with Hyper-V or WSL reserves blocks of ports inside 49152 to 65535 and moves them at every boot. The defaults are now 15432 and 16379, below the range any desktop system hands out.
+
 ### Added later the same evening, after the design was questioned
 
-Also not run in Docker yet. Checked with 144 unit tests (worker 26) and 12 database integration tests against a real local Postgres.
+These came after that run, so they have not run in Docker. Checked with 144 unit tests (worker 26) and 12 database integration tests against a real local Postgres.
 
 - **The last extracted version keeps taking reviews** while a newer upload is queued, extracting or failed. Before, one bad upload locked the whole document. Database integration test.
 - **A database error during the save** stores "Could not save the result to the database. Press Retry." and logs the real words. Worker unit test.
