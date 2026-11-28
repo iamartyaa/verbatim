@@ -1,9 +1,10 @@
 import { findEvidence } from "./evidence.js";
-import type {
-  CheckedValue,
-  ExpectedField,
-  ExtractionOutput,
-  FieldType,
+import {
+  type CheckedValue,
+  type ExpectedField,
+  type ExtractionOutput,
+  type FieldType,
+  openExtractionOutputSchema,
 } from "./types.js";
 
 /**
@@ -71,7 +72,8 @@ export function checkExtraction(
   });
 }
 
-function fitsType(value: string, type: FieldType): boolean {
+/** Whether a value is written the way its type is stored. Also used for values typed by a reviewer. */
+export function fitsType(value: string, type: FieldType): boolean {
   switch (type) {
     case "string":
       return value.length > 0;
@@ -91,4 +93,48 @@ function fitsType(value: string, type: FieldType): boolean {
     case "number":
       return /^-?\d+(\.\d+)?$/.test(value);
   }
+}
+
+/** "Policy No." -> "policy_no". One spelling per field, so the unique (version, field) key holds. */
+export function fieldName(raw: string): string {
+  return raw
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 60);
+}
+
+/** The most fields the model may add by itself for one "other" document. */
+export const MAX_OPEN_FIELDS = 20;
+
+/**
+ * Reads the model's answer for an "other" document, where the model picks the fields.
+ * Returns the field list to check against and the answer with tidy field names, or null when
+ * the answer does not have the open shape.
+ *
+ * `asked` are the fields named in the prompt (the last version's fields); they come first and
+ * keep their types. After them come the fields the model added, in its order, at most
+ * MAX_OPEN_FIELDS, each name once. A field the model added only to say it is missing is
+ * dropped: nobody asked for it, so it is not a gap.
+ */
+export function readOpenAnswer(
+  raw: unknown,
+  asked: ExpectedField[],
+): { expected: ExpectedField[]; output: ExtractionOutput } | null {
+  const parsed = openExtractionOutputSchema.safeParse(raw);
+  if (!parsed.success) return null;
+  const expected = [...asked];
+  const fields: ExtractionOutput["fields"] = [];
+  for (const { type, ...answer } of parsed.data.fields) {
+    const field = fieldName(answer.field);
+    if (!field) continue;
+    const known = expected.some((e) => e.field === field);
+    if (!known) {
+      if (answer.value === null) continue;
+      if (expected.length >= asked.length + MAX_OPEN_FIELDS) continue;
+      expected.push({ field, type });
+    }
+    fields.push({ ...answer, field });
+  }
+  return { expected, output: { fields } };
 }

@@ -6,7 +6,14 @@ import type {
 import type { Claim } from "@verbatim/db";
 import { describe, expect, it, vi } from "vitest";
 import type { LlmClient } from "./llm.js";
-import { type Deps, NO_KEY, NO_TEXT, processVersion } from "./process.js";
+import {
+  BAD_SHAPE,
+  buildPrompt,
+  type Deps,
+  NO_KEY,
+  NO_TEXT,
+  processVersion,
+} from "./process.js";
 
 // processVersion with every collaborator faked: these tests check the order of the steps
 // and what lands in finish or fail, not the checks themselves (core tests those).
@@ -173,5 +180,105 @@ describe("processVersion", () => {
     await expect(processVersion("v-1", deps)).resolves.toBeUndefined();
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("taken over"));
     warn.mockRestore();
+  });
+
+  it("asks again for a field the last version had outside the list", async () => {
+    const extract = vi.fn(async () => ({
+      ok: true as const,
+      output,
+      rawResponse: "{}",
+    }));
+    const deps = makeDeps({
+      loadPreviousValues: vi.fn(async () => [
+        {
+          id: "p1",
+          field: "payment_terms",
+          fieldType: "string" as const,
+          value: null,
+          evidence: null,
+          review: null,
+        },
+      ]),
+      getLlm: () => ({ model: "test-model", extract }),
+    });
+    await processVersion("v-1", deps);
+
+    const asked = [
+      { field: "invoice_number", type: "string" },
+      { field: "payment_terms", type: "string" },
+    ];
+    expect(extract).toHaveBeenCalledWith(
+      expect.objectContaining({ fields: asked, open: false }),
+    );
+    expect(deps.checkExtraction).toHaveBeenCalledWith(asked, output, TEXT);
+  });
+
+  describe('the "other" type', () => {
+    const other: Claim = { ...claim, documentType: "other" };
+    const openOutput = {
+      fields: [
+        {
+          field: "Policy No.",
+          type: "string",
+          value: "P-9",
+          evidence: "Policy No. P-9",
+          reason: null,
+        },
+      ],
+    };
+
+    it("lets the model pick the fields, then checks them like any others", async () => {
+      const extract = vi.fn(async () => ({
+        ok: true as const,
+        output: openOutput,
+        rawResponse: "{}",
+      }));
+      const deps = makeDeps({
+        claimVersion: vi.fn(async () => other),
+        getLlm: () => ({ model: "test-model", extract }),
+      });
+      await processVersion("v-1", deps);
+
+      expect(extract).toHaveBeenCalledWith(
+        expect.objectContaining({ fields: [], open: true }),
+      );
+      // The model's name is tidied, and its field becomes the list to check against.
+      expect(deps.checkExtraction).toHaveBeenCalledWith(
+        [{ field: "policy_no", type: "string" }],
+        {
+          fields: [
+            { ...openOutput.fields[0], type: undefined, field: "policy_no" },
+          ],
+        },
+        TEXT,
+      );
+      expect(deps.finishVersion).toHaveBeenCalled();
+    });
+
+    it("fails when the answer has no types", async () => {
+      const deps = makeDeps({ claimVersion: vi.fn(async () => other) });
+      await processVersion("v-1", deps);
+      expect(deps.failVersion).toHaveBeenCalledWith(
+        other,
+        expect.objectContaining({ error: BAD_SHAPE }),
+      );
+      expect(deps.finishVersion).not.toHaveBeenCalled();
+    });
+
+    it("has its own prompt, which says what a key value is", () => {
+      const first = buildPrompt([], "text", true);
+      expect(first.system).toContain("you choose the fields");
+      expect(first.user).toContain("Choose the key values yourself");
+      const next = buildPrompt(
+        [{ field: "policy_no", type: "string" }],
+        "text",
+        true,
+      );
+      expect(next.user).toContain(
+        "Fields to keep, with these exact names:\n- policy_no (string)",
+      );
+      // The listed types are untouched.
+      expect(buildPrompt([], "text").system).not.toContain("you choose");
+    });
   });
 });

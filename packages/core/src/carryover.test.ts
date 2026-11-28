@@ -264,3 +264,65 @@ function must<T>(item: T | undefined): T {
   if (item === undefined) throw new Error("expected an item");
   return item;
 }
+
+describe("carryOver for a value a reviewer added by hand", () => {
+  // Stored with no LLM value: the reviewer's quote is the evidence, what they typed is the review.
+  const byHand: PreviousValue = {
+    id: "p-terms",
+    field: "payment_terms",
+    value: null,
+    evidence: "Payment Terms: Net 30",
+    review: {
+      id: "r-terms",
+      action: "correct",
+      correctedValue: "Net 30",
+      note: null,
+    },
+  };
+  const now = (
+    value: string | null,
+    evidence: string | null,
+  ): CheckedValue => ({
+    field: "payment_terms",
+    fieldType: "string",
+    value,
+    evidence,
+    evidenceStart: evidence === null ? null : 0,
+    evidenceEnd: evidence === null ? null : evidence.length,
+    gapReason: value === null ? "Not stated." : null,
+  });
+
+  it("carries the review when the quote is still there and the model now agrees", () => {
+    const text = "Header\nPayment Terms: Net 30\n";
+    const [out] = carryOver(
+      [byHand],
+      [now("Net 30", "Payment Terms: Net 30")],
+      text,
+    );
+    expect(out?.change).toBe("unchanged");
+    expect(out?.carriedReview?.id).toBe("r-terms");
+  });
+
+  it("goes back to pending when the document now says something else", () => {
+    const text = "Header\nPayment Terms: Net 60\n";
+    const [out] = carryOver(
+      [byHand],
+      [now("Net 60", "Payment Terms: Net 60")],
+      text,
+    );
+    expect(out?.change).toBe("changed");
+    expect(out?.carriedReview).toBeNull();
+    expect(out?.previousValueId).toBe("p-terms");
+  });
+
+  it("an LLM gap with a correction is still never carried: it has no quote", () => {
+    const gap: PreviousValue = { ...byHand, evidence: null };
+    const [out] = carryOver(
+      [gap],
+      [now("Net 30", "Payment Terms: Net 30")],
+      "Payment Terms: Net 30",
+    );
+    expect(out?.change).toBe("changed");
+    expect(out?.carriedReview).toBeNull();
+  });
+});

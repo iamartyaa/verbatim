@@ -1,5 +1,5 @@
 import { createHash, randomInt, randomUUID } from "node:crypto";
-import type { PreviousValue, ResolvedValue } from "@verbatim/core";
+import type { FieldType, PreviousValue, ResolvedValue } from "@verbatim/core";
 import { prisma } from "./client.js";
 import { Prisma } from "./generated/prisma/client.js";
 import { NEWEST_REVIEW } from "./queries.js";
@@ -165,6 +165,8 @@ export async function loadPreviousValues(
     return {
       id: v.id,
       field: v.field,
+      // Always one of the five types: the worker and addValue() are the only writers.
+      fieldType: v.fieldType as FieldType,
       value: v.value,
       evidence: v.evidence,
       review: review

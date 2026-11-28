@@ -12,6 +12,7 @@ import type { CheckedValue, PreviousValue, ResolvedValue } from "./types.js";
  *  - P has evidence, that evidence is still found in `newText` (findEvidence), and the new
  *    value equals P.value (both non-null)       -> change "unchanged". The evidence becomes P's
  *    quote as located in the new text, with the new offsets. carriedReview is P.review.
+ *    For a value a reviewer added by hand, P.value is null; what they typed stands in for it.
  *  - both are gaps (both values null)           -> change "unchanged", carriedReview null.
  *    A gap has no evidence, so it is asked again.
  *  - anything else                              -> change "changed", carriedReview null.
@@ -39,7 +40,11 @@ export function carryOver(
     // pick a different sentence this time, and that alone must not look like a change.
     const located =
       p.evidence === null ? null : findEvidence(p.evidence, newText);
-    if (located && value.value !== null && value.value === p.value) {
+    // A value added by hand has no LLM value, only the reviewer's quote and what they typed.
+    // An LLM gap never has a quote, so this cannot turn a gap into a match.
+    const was =
+      p.value ?? (located ? (p.review?.correctedValue ?? null) : null);
+    if (located && value.value !== null && value.value === was) {
       return {
         ...value,
         evidence: located.text,

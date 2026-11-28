@@ -24,6 +24,20 @@ export type FieldType = (typeof FIELD_TYPES)[number];
 /** One entry of fixtures/expected-fields.json. */
 export type ExpectedField = { field: string; type: FieldType };
 
+/**
+ * The one upload type with no list in expected-fields.json. For it the model picks the key
+ * values itself (docs/spec.md section 7). Every answer still goes through the same checks.
+ */
+export const OTHER_TYPE = "other";
+
+/**
+ * The gap_reason of a value a reviewer added by hand. The LLM never returned that field, so its
+ * `value` is null like any gap; what the reviewer typed is the row's first review, a correction.
+ * The web app compares with this text to label the row.
+ */
+export const ADDED_BY_HAND =
+  "Added by a reviewer. The model did not return this field.";
+
 export type ValueChange = "new" | "unchanged" | "changed";
 export type ReviewAction = "approve" | "correct";
 
@@ -137,18 +151,47 @@ export const reviewRequestSchema = z.discriminatedUnion(
 );
 export type ReviewRequest = z.infer<typeof reviewRequestSchema>;
 
+const answerSchema = z.object({
+  field: z.string(),
+  value: z.string().nullable(),
+  evidence: z.string().nullable(),
+  reason: z.string().nullable(),
+});
+
 /** What the LLM must return. Also the schema handed to the SDK for structured output. */
 export const extractionOutputSchema = z.object({
-  fields: z.array(
-    z.object({
-      field: z.string(),
-      value: z.string().nullable(),
-      evidence: z.string().nullable(),
-      reason: z.string().nullable(),
-    }),
-  ),
+  fields: z.array(answerSchema),
 });
 export type ExtractionOutput = z.infer<typeof extractionOutputSchema>;
+
+/** The same answer for the "other" type, where the model also says each field's type. */
+export const openExtractionOutputSchema = z.object({
+  fields: z.array(answerSchema.extend({ type: z.enum(FIELD_TYPES) })),
+});
+
+/**
+ * Body of POST /documents/:id/values: a value the model missed, typed in by a reviewer.
+ * The quote is optional, but when given it must be in the document, like the model's quotes.
+ */
+export const addValueRequestSchema = z.object({
+  field: z
+    .string({ error: "The value needs a name" })
+    .trim()
+    .min(1, "The value needs a name")
+    .max(60, "The name is too long (60 characters at most)"),
+  type: z.enum(FIELD_TYPES, { error: "Unknown value type" }).default("string"),
+  value: z
+    .string({ error: "The value cannot be empty" })
+    .trim()
+    .min(1, "The value cannot be empty"),
+  evidence: z.string({ error: "The quote must be text" }).trim().optional(),
+  note: z
+    .string({ error: "The note must be text" })
+    .trim()
+    .max(2000, "The note is too long (2000 characters at most)")
+    .optional(),
+});
+export type AddValueRequest = z.infer<typeof addValueRequestSchema>;
 
 /** Every error the API sends has this body. */
 export type ApiError = { error: string };
@@ -178,6 +221,8 @@ export type PreviousReview = {
 export type PreviousValue = {
   id: string;
   field: string;
+  /** Filled by the db. carryOver() does not read it; the worker uses it to ask for the field again. */
+  fieldType?: FieldType;
   value: string | null;
   evidence: string | null;
   review: PreviousReview | null;

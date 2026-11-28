@@ -1,11 +1,16 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import {
+  ADDED_BY_HAND,
+  type AddValueRequest,
   countProgress,
   type DocumentDetail,
   type ExpectedField,
   effectiveValue,
   type FieldType,
+  fieldName,
+  findEvidence,
+  fitsType,
   type Progress,
   type ReviewDto,
   type ReviewRequest,
@@ -93,7 +98,7 @@ function toValueDto(row: ValueRow): ValueDto {
   return {
     id: row.id,
     field: row.field,
-    // Written by the worker from expected-fields.json, so it is always one of the five types.
+    // Written by the worker or addValue(), so it is always one of the five types.
     field_type: row.fieldType as FieldType,
     value: row.value,
     effective_value: effectiveValue(row.value, review),
@@ -259,6 +264,89 @@ export async function addReview(
     include: VALUE_INCLUDE,
   });
   return toValueDto(row);
+}
+
+/**
+ * Adds a value the model missed to the document's current version, typed in by a reviewer.
+ * Stored as a gap (the LLM's `value` stays null, gap_reason says who added it) plus one review:
+ * a correction holding what the reviewer typed. So it reads as "corrected" everywhere, and the
+ * rule "the LLM's value is never changed" still holds.
+ *
+ * The outcomes other than the new value:
+ *  "not_found"  no such document
+ *  "not_ready"  its current version is not extracted yet, so there is no text to check against
+ *  "bad_name"   the name has no letter or digit
+ *  "exists"     this version already has a value with that name
+ *  "bad_value"  the value is not written the way its type is stored
+ *  "bad_quote"  a quote was given and it is not in this version's text
+ */
+export async function addValue(
+  documentId: string,
+  request: AddValueRequest,
+): Promise<
+  | ValueDto
+  | "not_found"
+  | "not_ready"
+  | "bad_name"
+  | "exists"
+  | "bad_value"
+  | "bad_quote"
+> {
+  const current = await prisma.documentVersion.findFirst({
+    where: { documentId },
+    orderBy: { version: "desc" },
+    select: { id: true, status: true, parsedText: true },
+  });
+  if (!current) return "not_found";
+  if (current.status !== "extracted" || current.parsedText === null) {
+    return "not_ready";
+  }
+  const field = fieldName(request.field);
+  if (!field) return "bad_name";
+  if (!fitsType(request.value, request.type)) return "bad_value";
+  // The same check the model's quotes get: the quote must be in this version's text.
+  const quote = request.evidence
+    ? findEvidence(request.evidence, current.parsedText)
+    : null;
+  if (request.evidence && !quote) return "bad_quote";
+
+  try {
+    // The value and its review land together, so a value added by hand is never left pending.
+    const id = await prisma.$transaction(async (tx) => {
+      const value = await tx.extractedValue.create({
+        data: {
+          versionId: current.id,
+          field,
+          fieldType: request.type,
+          value: null,
+          evidence: quote?.text ?? null,
+          evidenceStart: quote?.start ?? null,
+          evidenceEnd: quote?.end ?? null,
+          gapReason: ADDED_BY_HAND,
+          change: "new",
+        },
+        select: { id: true },
+      });
+      await tx.review.create({
+        data: {
+          valueId: value.id,
+          action: "correct",
+          correctedValue: request.value,
+          note: request.note || null,
+        },
+      });
+      return value.id;
+    });
+    const row = await prisma.extractedValue.findUniqueOrThrow({
+      where: { id },
+      include: VALUE_INCLUDE,
+    });
+    return toValueDto(row);
+  } catch (error) {
+    // P2002 is the unique (version_id, field) key: the name is taken, even if two people race.
+    if ((error as { code?: string }).code === "P2002") return "exists";
+    throw error;
+  }
 }
 
 /** fixtures/expected-fields.json: document type -> its fields. The keys are the valid upload types. */

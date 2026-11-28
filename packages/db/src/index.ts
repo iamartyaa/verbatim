@@ -15,6 +15,7 @@ export {
 } from "./pipeline.js";
 export {
   addReview,
+  addValue,
   getDocument,
   getProgress,
   getVersionFile,

@@ -31,6 +31,7 @@ function fakes(overrides: Partial<Deps> = {}): Deps {
       fileBytes: pdf,
     })),
     addReview: vi.fn(async () => value),
+    addValue: vi.fn(async () => value),
     retryVersion: vi.fn(async () => ({ versionId: "ver-1" })),
     listDocuments: vi.fn(async () => []),
     readExpectedFields: vi.fn(() => ({ lease: [] })),
@@ -329,4 +330,69 @@ test("GET /documents/:id/versions/:n/file is 404 when missing", async () => {
     url: "/documents/doc-abc12345/versions/9/file",
   });
   expect(response.statusCode).toBe(404);
+});
+
+test('POST /documents takes the type "other", which has no field list', async () => {
+  const deps = fakes();
+  const response = await upload(deps, form({ type: "other" }, pdf));
+  expect(response.statusCode).toBe(202);
+  expect(deps.createDocument).toHaveBeenCalledWith(
+    expect.objectContaining({ type: "other" }),
+  );
+});
+
+test("POST /documents/:id/values adds a value and answers 201", async () => {
+  const deps = fakes();
+  const response = await start(deps).inject({
+    method: "POST",
+    url: "/documents/doc-1/values",
+    payload: { field: "Payment terms", value: " Net 30 " },
+  });
+  expect(response.statusCode).toBe(201);
+  expect(response.json()).toEqual(value);
+  // Trimmed, and the type falls back to string.
+  expect(deps.addValue).toHaveBeenCalledWith("doc-1", {
+    field: "Payment terms",
+    type: "string",
+    value: "Net 30",
+  });
+});
+
+test("POST /documents/:id/values is 400 with no value or an unknown type", async () => {
+  const app = start(fakes());
+  const noValue = await app.inject({
+    method: "POST",
+    url: "/documents/doc-1/values",
+    payload: { field: "terms", value: "  " },
+  });
+  expect(noValue.statusCode).toBe(400);
+  expect(noValue.json()).toEqual({ error: "The value cannot be empty" });
+  const badType = await app.inject({
+    method: "POST",
+    url: "/documents/doc-1/values",
+    payload: { field: "terms", value: "x", type: "colour" },
+  });
+  expect(badType.statusCode).toBe(400);
+});
+
+test("POST /documents/:id/values turns each db outcome into a status", async () => {
+  const cases = [
+    ["not_found", 404],
+    ["not_ready", 409],
+    ["bad_name", 400],
+    ["exists", 409],
+    ["bad_value", 400],
+    ["bad_quote", 400],
+  ] as const;
+  for (const [outcome, status] of cases) {
+    const response = await start(
+      fakes({ addValue: vi.fn(async () => outcome) }),
+    ).inject({
+      method: "POST",
+      url: "/documents/doc-1/values",
+      payload: { field: "terms", value: "x" },
+    });
+    expect(response.statusCode).toBe(status);
+    expect(response.json().error).toBeTypeOf("string");
+  }
 });

@@ -1,6 +1,10 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { checkExtraction, type ExpectedField } from "@verbatim/core";
+import {
+  checkExtraction,
+  type ExpectedField,
+  readOpenAnswer,
+} from "@verbatim/core";
 import { afterEach, describe, expect, it } from "vitest";
 import { fakeLlm } from "./llm.js";
 import { buildPrompt, parsePdf } from "./process.js";
@@ -130,5 +134,27 @@ describe("fake LLM on the parsed fixtures", () => {
   it("FAKE_LLM_FAIL throws", async () => {
     process.env.FAKE_LLM_FAIL = "1";
     await expect(extract("invoice", "x")).rejects.toThrow("Fake LLM failure");
+  });
+
+  it('open mode, for the "other" type: picks a field, keeps the asked ones, passes the checks', async () => {
+    const text = await parse("lease-excerpt-001.pdf");
+    const asked: ExpectedField[] = [{ field: "monthly_rent", type: "money" }];
+    const answer = await fakeLlm().extract({
+      ...buildPrompt(asked, text, true),
+      documentText: text,
+      fields: asked,
+      open: true,
+    });
+    if (!answer.ok) throw new Error(answer.error);
+    const read = readOpenAnswer(answer.output, asked);
+    expect(read?.expected).toEqual([
+      { field: "monthly_rent", type: "money" },
+      { field: "first_line", type: "string" },
+    ]);
+    const checked = checkExtraction(read!.expected, read!.output, text);
+    expect(checked.map((v) => [v.field, v.value, v.gapReason])).toEqual([
+      ["monthly_rent", "2350.00", null],
+      ["first_line", "RESIDENTIAL LEASE AGREEMENT (EXCERPT)", null],
+    ]);
   });
 });

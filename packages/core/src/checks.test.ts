@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { checkExtraction } from "./checks.js";
+import {
+  checkExtraction,
+  fieldName,
+  MAX_OPEN_FIELDS,
+  readOpenAnswer,
+} from "./checks.js";
 import { INVOICE_V1, LEASE, MARKET_REPORT } from "./fixture-text.js";
 import type { ExpectedField, ExtractionOutput, FieldType } from "./types.js";
 
@@ -179,5 +184,93 @@ describe("checkExtraction output", () => {
       term.evidence,
     );
     expect(term.gapReason).toBeNull();
+  });
+});
+
+describe("fieldName", () => {
+  it("makes one snake_case spelling", () => {
+    expect(fieldName("  Policy No. ")).toBe("policy_no");
+    expect(fieldName("Total-Due (USD)")).toBe("total_due_usd");
+    expect(fieldName("!!!")).toBe("");
+  });
+});
+
+describe("readOpenAnswer", () => {
+  const open = (
+    field: string,
+    type: string,
+    value: string | null = "x",
+  ): Record<string, unknown> => ({
+    field,
+    type,
+    value,
+    evidence: value,
+    reason: value === null ? "Not stated." : null,
+  });
+
+  it("takes the model's fields with tidy names, each name once", () => {
+    const read = readOpenAnswer(
+      {
+        fields: [
+          open("Policy No.", "string"),
+          open("premium", "money"),
+          open("policy_no", "number"),
+        ],
+      },
+      [],
+    );
+    expect(read?.expected).toEqual([
+      { field: "policy_no", type: "string" },
+      { field: "premium", type: "money" },
+    ]);
+    // checkExtraction takes the first answer for a name, so the repeat is harmless.
+    expect(read?.output.fields.map((f) => f.field)).toEqual([
+      "policy_no",
+      "premium",
+      "policy_no",
+    ]);
+  });
+
+  it("keeps the asked fields first with their own types", () => {
+    const read = readOpenAnswer(
+      { fields: [open("extra", "date"), open("premium", "string")] },
+      [{ field: "premium", type: "money" }],
+    );
+    expect(read?.expected).toEqual([
+      { field: "premium", type: "money" },
+      { field: "extra", type: "date" },
+    ]);
+  });
+
+  it("drops a field the model added only to say it is missing", () => {
+    const read = readOpenAnswer(
+      {
+        fields: [
+          open("made_up", "string", null),
+          open("asked", "string", null),
+        ],
+      },
+      [{ field: "asked", type: "string" }],
+    );
+    expect(read?.expected.map((f) => f.field)).toEqual(["asked"]);
+    expect(read?.output.fields.map((f) => f.field)).toEqual(["asked"]);
+  });
+
+  it("stops at the limit", () => {
+    const many = Array.from({ length: MAX_OPEN_FIELDS + 5 }, (_, i) =>
+      open(`f${i}`, "string"),
+    );
+    expect(readOpenAnswer({ fields: many }, [])?.expected).toHaveLength(
+      MAX_OPEN_FIELDS,
+    );
+  });
+
+  it("is null when a field has no type", () => {
+    expect(
+      readOpenAnswer(
+        { fields: [{ field: "a", value: "x", evidence: "x", reason: null }] },
+        [],
+      ),
+    ).toBeNull();
   });
 });

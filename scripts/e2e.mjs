@@ -690,6 +690,75 @@ async function stepNewVersionMidExtraction() {
   setWorker({ FAKE_LLM_DELAY_MS: "0" });
 }
 
+// Not in the brief: the "other" upload type, and a value a reviewer adds by hand.
+async function stepOtherAndByHand() {
+  say('\n== 13b. The "other" type, and a value added by hand ==');
+  const id = (await upload("lease-excerpt-001.pdf", "other")).json?.id;
+  const doc = id ? await waitFor(id, ["extracted"], 60_000) : null;
+  const first = byField(doc).first_line;
+  check(
+    'an upload of type "other" is extracted with the field the fake model picked',
+    doc?.values?.length === 1 &&
+      Boolean(first?.value) &&
+      first?.evidence === first?.value,
+    `${describe(doc)}, fields [${(doc?.values ?? []).map((v) => v.field)}]`,
+  );
+
+  const add = (body) => http("POST", `${API}/documents/${id}/values`, body);
+  const added = await add({
+    field: "Monthly rent",
+    type: "money",
+    value: "2350.00",
+    evidence: "monthly rent of $2,350.00",
+  });
+  check(
+    "POST /documents/:id/values answers 201: corrected, with the LLM's value left empty",
+    added.status === 201 &&
+      added.json?.field === "monthly_rent" &&
+      added.json?.state === "corrected" &&
+      added.json?.value === null &&
+      added.json?.effective_value === "2350.00",
+    `HTTP ${added.status}, ${JSON.stringify(added.json ?? {}).slice(0, 200)}`,
+  );
+  const twice = await add({ field: "monthly_rent", value: "x" });
+  check(
+    "the same name a second time answers 409",
+    twice.status === 409,
+    `HTTP ${twice.status}`,
+  );
+  const madeUp = await add({
+    field: "pets",
+    value: "none",
+    evidence: "no pets anywhere in the building",
+  });
+  check(
+    "a quote that is not in the document answers 400",
+    madeUp.status === 400,
+    `HTTP ${madeUp.status}`,
+  );
+
+  // The same file again as version 2. The worker asks for both fields by name. The fake model
+  // now finds the rent itself, with the reviewer's value and quote, so that review carries over.
+  const posted = id ? await uploadVersion(id, "lease-excerpt-001.pdf") : null;
+  const next = id
+    ? await waitFor(id, ["extracted"], 60_000, { version: 2 })
+    : null;
+  const fields = (next?.values ?? []).map((v) => v.field).sort();
+  check(
+    "version 2 asks for the same two fields again, by name",
+    posted?.status === 202 && fields.join(",") === "first_line,monthly_rent",
+    `HTTP ${posted?.status}, fields [${fields}]`,
+  );
+  const rent = byField(next).monthly_rent;
+  check(
+    "the value added by hand is carried over once the model agrees with it",
+    rent?.state === "carried_over" &&
+      rent?.value === "2350.00" &&
+      rent?.change === "unchanged",
+    `state ${rent?.state}, value ${rent?.value}, change ${rent?.change}`,
+  );
+}
+
 function stepNoDuplicates() {
   say("\n== 14. No duplicates ==");
   const answer = sql(
@@ -828,6 +897,7 @@ async function main() {
     await guarded("restart", stepRestart);
     await guarded("flush", stepFlush);
     await guarded("new version mid-extraction", stepNewVersionMidExtraction);
+    await guarded("other type and by hand", stepOtherAndByHand);
     await guarded("no duplicates", stepNoDuplicates);
     await guarded("integration tests", stepIntegrationTests);
     if (flags.has("--real")) await guarded("real pass", realPass);

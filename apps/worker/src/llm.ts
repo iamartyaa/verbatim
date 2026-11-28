@@ -4,6 +4,7 @@ import {
   type ExpectedField,
   type ExtractionOutput,
   extractionOutputSchema,
+  openExtractionOutputSchema,
 } from "@verbatim/core";
 
 // The one seam in the worker: the real Claude client and the fake share this shape,
@@ -15,6 +16,8 @@ export type LlmRequest = {
   /** The parsed text again, so the fake can read it without picking the prompt apart. */
   documentText: string;
   fields: ExpectedField[];
+  /** The "other" type: the model picks the fields and gives each one a type. */
+  open?: boolean;
 };
 
 /** A failure here is an answer that came back but cannot be used. Transport errors are thrown. */
@@ -47,10 +50,12 @@ export function anthropicLlm(model: string): LlmClient {
   // The SDK's zod helper turns our schema into the JSON schema for structured output,
   // and gives us its parse() so we can keep the raw text even when parsing fails.
   const format = zodOutputFormat(extractionOutputSchema);
+  const openFormat = zodOutputFormat(openExtractionOutputSchema);
 
   return {
     model,
-    async extract({ system, user }) {
+    async extract({ system, user, open }) {
+      const answerFormat = open ? openFormat : format;
       let message: Anthropic.Message;
       try {
         message = await client.messages.create(
@@ -59,7 +64,7 @@ export function anthropicLlm(model: string): LlmClient {
             max_tokens: 16000,
             system,
             messages: [{ role: "user", content: user }],
-            output_config: { format },
+            output_config: { format: answerFormat },
             // No temperature and no tool_choice: this model rejects both (spec section 7).
           },
           // The signal caps the whole call, retries included, so one try can never
@@ -93,7 +98,7 @@ export function anthropicLlm(model: string): LlmClient {
         .map((block) => (block.type === "text" ? block.text : ""))
         .join("");
       try {
-        return { ok: true, output: format.parse(text), rawResponse };
+        return { ok: true, output: answerFormat.parse(text), rawResponse };
       } catch {
         return {
           ok: false,
@@ -162,6 +167,8 @@ const RULES: Record<string, Rule> = {
   due_date: { pattern: /Due Date:\s*(\d{4}-\d{2}-\d{2})/ },
   // The first non-empty line is the letterhead.
   vendor_name: { pattern: /^\s*(\S[^\n]*)/ },
+  // The one field the fake picks by itself for an "other" document.
+  first_line: { pattern: /^\s*(\S[^\n]*)/ },
   total_amount: {
     pattern: /Total Due:\s*\$([\d,]+\.\d{2})/,
     toValue: plainDigits,
@@ -206,21 +213,30 @@ const RULES: Record<string, Rule> = {
 export function fakeLlm(): LlmClient {
   return {
     model: "fake",
-    async extract({ documentText, fields }) {
+    async extract({ documentText, fields, open }) {
       const delay = Number(process.env.FAKE_LLM_DELAY_MS ?? 0);
       if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
       if (process.env.FAKE_LLM_FAIL === "1")
         throw new Error("Fake LLM failure");
       const badQuote = process.env.FAKE_LLM_BAD_QUOTE;
 
+      // For "other" the fake picks one field of its own, the first line of the text: a real
+      // quote from any PDF, so the open path can be tested end to end without a model.
+      const asked =
+        open && !fields.some((f) => f.field === "first_line")
+          ? [...fields, { field: "first_line", type: "string" as const }]
+          : fields;
       const output: ExtractionOutput = {
-        fields: fields.map(({ field }) => {
+        fields: asked.map(({ field, type }) => {
+          // Only the open answer carries a type, like the real model's two answer shapes.
+          const typed = open ? { type } : {};
           const rule = RULES[field];
           const match = rule?.pattern.exec(documentText);
           const captured = match?.[1];
           if (!rule || !match || captured === undefined) {
             return {
               field,
+              ...typed,
               value: null,
               evidence: null,
               reason: "The fake model found nothing.",
@@ -229,6 +245,7 @@ export function fakeLlm(): LlmClient {
           const quote = match[0].trim();
           return {
             field,
+            ...typed,
             value: rule.toValue ? rule.toValue(captured) : captured.trim(),
             // A quote with a word added is not in the document, so the check must reject it.
             evidence: field === badQuote ? `${quote} (made up)` : quote,

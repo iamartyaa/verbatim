@@ -1,13 +1,16 @@
 import path from "node:path";
 import multipart from "@fastify/multipart";
 import {
+  addValueRequestSchema,
   EXTRACT_QUEUE,
   type ExtractJob,
   extractJobOptions,
+  OTHER_TYPE,
   reviewRequestSchema,
 } from "@verbatim/core";
 import {
   addReview,
+  addValue,
   createDocument,
   createVersion,
   getDocument,
@@ -35,6 +38,7 @@ export type Deps = {
   getProgress: typeof getProgress;
   getVersionFile: typeof getVersionFile;
   addReview: typeof addReview;
+  addValue: typeof addValue;
   retryVersion: typeof retryVersion;
   listDocuments: typeof listDocuments;
   readExpectedFields: typeof readExpectedFields;
@@ -150,6 +154,7 @@ export function buildApp({
     getProgress,
     getVersionFile,
     addReview,
+    addValue,
     retryVersion,
     listDocuments,
     readExpectedFields,
@@ -181,8 +186,9 @@ export function buildApp({
   app.post("/documents", async (request, reply) => {
     const { fields, upload } = await readUpload(request);
     const type = fields.type ?? "";
-    // hasOwn, not `in`, so "toString" is not a document type.
-    if (!Object.hasOwn(d.readExpectedFields(), type)) {
+    // hasOwn, not `in`, so "toString" is not a document type. "other" has no field list:
+    // the model picks the key values for it.
+    if (type !== OTHER_TYPE && !Object.hasOwn(d.readExpectedFields(), type)) {
       throw httpError(400, `Unknown document type "${type}".`);
     }
     const title = fields.title?.trim() || path.parse(upload.fileName).name;
@@ -243,6 +249,38 @@ export function buildApp({
         );
       }
       return result;
+    },
+  );
+
+  // A value the model missed, typed in by a reviewer. Not in the brief; see docs/spec.md section 6.
+  const ADD_VALUE_ERRORS = {
+    not_found: [404, "No such document."],
+    not_ready: [409, "Values can be added once the document is extracted."],
+    bad_name: [400, "The name needs at least one letter or digit."],
+    exists: [
+      409,
+      "This document already has a value with that name. Correct that one instead.",
+    ],
+    bad_value: [
+      400,
+      "The value does not fit its type. Dates are YYYY-MM-DD; money, percent and number are plain digits like 5230.29.",
+    ],
+    bad_quote: [400, "The quote was not found in the document text."],
+  } as const;
+
+  app.post<{ Params: { id: string } }>(
+    "/documents/:id/values",
+    async (request, reply) => {
+      const parsed = addValueRequestSchema.safeParse(request.body);
+      if (!parsed.success) {
+        throw httpError(400, parsed.error.issues[0]?.message ?? "Bad value.");
+      }
+      const result = await d.addValue(request.params.id, parsed.data);
+      if (typeof result === "string") {
+        const [status, message] = ADD_VALUE_ERRORS[result];
+        throw httpError(status, message);
+      }
+      return reply.code(201).send(result);
     },
   );
 
