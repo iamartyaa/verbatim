@@ -8,7 +8,9 @@ import { describe, expect, it } from "vitest";
 import {
   approveLocally,
   groupValues,
+  MAX_UPLOAD_BYTES,
   orderedValues,
+  pdfProblem,
   shouldPoll,
   sortByNeed,
   splitAtEvidence,
@@ -149,5 +151,27 @@ describe("approveLocally", () => {
       pending: 1,
       approved: 1,
     });
+  });
+});
+
+describe("pdfProblem", () => {
+  it("accepts a file that starts with %PDF", async () => {
+    expect(await pdfProblem(new Blob(["%PDF-1.7\n..."]))).toBeNull();
+  });
+
+  it("refuses a text file, even one named .pdf", async () => {
+    const renamed = new File(["hello"], "notes.pdf", {
+      type: "application/pdf",
+    });
+    expect(await pdfProblem(renamed)).toBe("The file is not a PDF.");
+  });
+
+  it("refuses an empty file", async () => {
+    expect(await pdfProblem(new Blob([]))).toBe("The file is not a PDF.");
+  });
+
+  it("refuses a file over 10 MB before reading it", async () => {
+    const big = new Blob([new Uint8Array(MAX_UPLOAD_BYTES + 1)]);
+    expect(await pdfProblem(big)).toBe("The file is over 10 MB.");
   });
 });

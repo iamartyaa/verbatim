@@ -9,6 +9,7 @@ import { MagneticScatterText } from "@/components/rare/magnetic-scatter-text";
 import { cn } from "@/lib/utils";
 import { UPLOAD_TYPES, uploadDocument } from "./api.ts";
 import { DocumentList } from "./DocumentList.tsx";
+import { pdfProblem } from "./logic.ts";
 import { Review } from "./Review.tsx";
 import { DocGlyph, EASE_LOMI } from "./ui.tsx";
 
@@ -66,6 +67,9 @@ function UploadDialog({ onDone }: { onDone: () => void }) {
   const qc = useQueryClient();
   const dialog = useRef<HTMLDialogElement>(null);
   const [file, setFile] = useState<File | null>(null);
+  // undefined while the picked file is being checked, null once it passed, else why it cannot go.
+  const [problem, setProblem] = useState<string | null | undefined>(undefined);
+  const latest = useRef<File | null>(null);
   const [type, setType] = useState<string>(UPLOAD_TYPES[0][0]);
   const [over, setOver] = useState(false);
 
@@ -87,6 +91,20 @@ function UploadDialog({ onDone }: { onDone: () => void }) {
       navigate(`/documents/${doc.id}`);
     },
   });
+
+  // The tick and the Upload button wait for the check, so a file the server would refuse never looks accepted.
+  const ready = file !== null && problem === null;
+
+  async function pick(picked: File | null) {
+    upload.reset(); // A new file clears the last upload's error, so an old message never sits under it.
+    latest.current = picked;
+    setFile(picked);
+    setProblem(undefined);
+    if (!picked) return;
+    const why = await pdfProblem(picked);
+    // Only the latest pick counts: a slow check of an earlier file must not overwrite it.
+    if (latest.current === picked) setProblem(why);
+  }
 
   return (
     <dialog
@@ -120,7 +138,7 @@ function UploadDialog({ onDone }: { onDone: () => void }) {
         className="relative w-full max-w-[520px] border border-border bg-card"
         onSubmit={(e) => {
           e.preventDefault();
-          if (file) upload.mutate(file);
+          if (file && ready) upload.mutate(file);
         }}
       >
         {/* The content fades in a beat after the card starts to grow, so it is never seen squashed. */}
@@ -160,32 +178,47 @@ function UploadDialog({ onDone }: { onDone: () => void }) {
               e.preventDefault();
               setOver(false);
               const dropped = e.dataTransfer.files[0];
-              if (dropped) setFile(dropped);
+              if (dropped) void pick(dropped);
             }}
             className={cn(
               "dot-grid flex min-h-44 cursor-pointer flex-col items-center justify-center gap-3 rounded-[12px] border-2 border-dashed px-5 py-6 text-center transition-colors duration-150 ease-lomi has-[:focus-visible]:border-brand",
-              over || file
-                ? "border-brand bg-brand-soft"
-                : "border-border-strong bg-brand-soft/40 hover:border-brand hover:bg-brand-soft",
+              problem
+                ? "border-fail bg-fail-soft"
+                : over || file
+                  ? "border-brand bg-brand-soft"
+                  : "border-border-strong bg-brand-soft/40 hover:border-brand hover:bg-brand-soft",
             )}
           >
             {/* The page floats while it waits for a file and gets its tick once one is chosen. */}
-            <DocGlyph status={file ? "extracted" : "queued"} size={64} />
+            <DocGlyph
+              status={ready ? "extracted" : problem ? "failed" : "queued"}
+              size={64}
+            />
             <span className="min-w-0 max-w-full">
               <span className="block truncate text-[15px] font-semibold">
                 {file ? file.name : "Drop a PDF here, or browse"}
               </span>
-              <span className="block text-[13px] text-muted-foreground">
-                {file
-                  ? `${Math.max(1, Math.round(file.size / 1024))} KB`
-                  : "Text PDFs, max 10 MB"}
-              </span>
+              {problem ? (
+                <span role="alert" className="block text-[13px] text-fail-ink">
+                  {problem} Choose another file.
+                </span>
+              ) : (
+                <span className="block text-[13px] text-muted-foreground">
+                  {file
+                    ? `${Math.max(1, Math.round(file.size / 1024))} KB`
+                    : "Text PDFs, max 10 MB"}
+                </span>
+              )}
             </span>
             <input
               type="file"
               accept="application/pdf"
               className="sr-only"
-              onChange={(e) => setFile(e.currentTarget.files?.[0] ?? null)}
+              onChange={(e) => {
+                void pick(e.currentTarget.files?.[0] ?? null);
+                // Cleared so picking the same file again after fixing it still fires a change.
+                e.currentTarget.value = "";
+              }}
             />
           </label>
 
@@ -205,7 +238,10 @@ function UploadDialog({ onDone }: { onDone: () => void }) {
                     name="type"
                     value={key}
                     checked={type === key}
-                    onChange={() => setType(key)}
+                    onChange={() => {
+                      setType(key);
+                      upload.reset();
+                    }}
                     className="sr-only"
                   />
                   {type === key && (
@@ -232,7 +268,7 @@ function UploadDialog({ onDone }: { onDone: () => void }) {
             <StatefulButton
               type="submit"
               className="w-full"
-              disabled={!file}
+              disabled={!ready}
               state={
                 upload.isPending ? "loading" : upload.isError ? "error" : "idle"
               }

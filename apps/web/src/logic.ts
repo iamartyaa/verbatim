@@ -114,3 +114,20 @@ export function approveLocally(
   );
   return { ...detail, values, progress: progressOf(values) };
 }
+
+/** The API's upload limit (apps/api/src/app.ts). */
+export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+
+/**
+ * Why a picked file cannot be uploaded, or null when it can. The same two rules and words as the
+ * API, checked before the dialog shows its tick, so a file the server will refuse never looks
+ * accepted. The API still checks: this only answers sooner.
+ */
+export async function pdfProblem(file: Blob): Promise<string | null> {
+  if (file.size > MAX_UPLOAD_BYTES) return "The file is over 10 MB.";
+  // A PDF starts with "%PDF". The file's name and type are only claims, so read the bytes.
+  const head = new Uint8Array(await file.slice(0, 4).arrayBuffer());
+  return String.fromCharCode(...head) === "%PDF"
+    ? null
+    : "The file is not a PDF.";
+}

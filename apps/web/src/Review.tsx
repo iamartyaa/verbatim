@@ -38,6 +38,7 @@ import {
   approveLocally,
   groupValues,
   orderedValues,
+  pdfProblem,
   shouldPoll,
   splitAtEvidence,
 } from "./logic.ts";
@@ -107,6 +108,8 @@ export function Review() {
     onSettled: refresh,
   });
 
+  // Why the last picked file was refused before upload; the server's own error shows otherwise.
+  const [versionProblem, setVersionProblem] = useState<string | null>(null);
   const newVersion = useMutation({
     mutationFn: (file: File) => uploadVersion(id, file),
     onSuccess: (d) => {
@@ -197,15 +200,20 @@ export function Review() {
             type="file"
             accept="application/pdf"
             hidden
-            onChange={(e) => {
-              const file = e.currentTarget.files?.[0];
-              if (file) newVersion.mutate(file);
-              e.currentTarget.value = "";
+            onChange={async (e) => {
+              const input = e.currentTarget;
+              const file = input.files?.[0];
+              input.value = "";
+              if (!file) return;
+              newVersion.reset();
+              const why = await pdfProblem(file);
+              setVersionProblem(why);
+              if (!why) newVersion.mutate(file);
             }}
           />
-          {newVersion.error && (
+          {(versionProblem ?? newVersion.error) && (
             <p role="alert" className="text-sm text-fail-ink">
-              {newVersion.error.message}
+              {versionProblem ?? newVersion.error?.message}
             </p>
           )}
         </div>
