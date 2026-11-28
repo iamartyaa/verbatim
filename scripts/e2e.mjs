@@ -614,7 +614,13 @@ async function stepKill() {
   );
   compose(["kill", "worker"], { tail: 4 });
   compose(["up", "-d", "worker"], { tail: 6 });
-  const done = await waitFor(id, ["extracted"], 75_000);
+  // The budget is the slowest path, not the usual one. The killed worker's BullMQ job stays
+  // "active" under a 30 s lock, and BullMQ looks for stalled jobs every 30 s; until it does,
+  // the sweeper's re-add is a no-op, because the jobId is the version id. So: the 15 s lease,
+  // up to 60 s for BullMQ, then the 8 s fake extraction, about 83 s. 75 s passed or failed by
+  // luck (69 s measured on 28 November). With the default 90 s lease, BullMQ is done before
+  // the lease runs out, and recovery took 104 s, as the README says.
+  const done = await waitFor(id, ["extracted"], 120_000);
   check(
     "after kill and up, it ends extracted",
     done?.status === "extracted",
