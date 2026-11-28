@@ -4,8 +4,14 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import type { DocumentDetail, ReviewRequest, ValueDto } from "@verbatim/core";
-import { ArrowLeft, ArrowRight, FilePlus2, Quote } from "lucide-react";
+import type {
+  AddValueRequest,
+  DocumentDetail,
+  FieldType,
+  ReviewRequest,
+  ValueDto,
+} from "@verbatim/core";
+import { ArrowLeft, ArrowRight, FilePlus2, Plus, Quote } from "lucide-react";
 import { AnimatePresence, LayoutGroup, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
@@ -27,6 +33,7 @@ import { AnimatedTabs } from "@/components/rare/animated-tab";
 import LoadingSpinner from "@/components/rare/loading-spinner";
 import { cn } from "@/lib/utils";
 import {
+  addValue,
   fileUrl,
   getDocument,
   listDocuments,
@@ -35,12 +42,16 @@ import {
   uploadVersion,
 } from "./api.ts";
 import {
+  addedByHand,
   approveLocally,
   groupValues,
   orderedValues,
   pdfProblem,
+  rowAtLine,
   shouldPoll,
   splitAtEvidence,
+  tidyValue,
+  valueProblem,
 } from "./logic.ts";
 import {
   DocGlyph,
@@ -71,6 +82,9 @@ export function Review() {
   const doc = useQuery({
     queryKey: key,
     queryFn: () => getDocument(id, version ?? undefined),
+    // While another version of the same document loads, keep showing the one on screen.
+    // Without this the whole page, version switch included, turns into grey blocks for a moment.
+    placeholderData: (prev) => (prev?.id === id ? prev : undefined),
     // Poll while this version, or a newer one, is still being read; stop once all have settled (C9).
     refetchInterval: (q) => {
       const d = q.state.data;
@@ -91,15 +105,15 @@ export function Review() {
     // Approve shows at once and saves behind it (Doherty threshold). Corrections wait for the server,
     // because the reviewer typed them and should see they were accepted.
     onMutate: async ({ valueId, body }: ReviewVars) => {
-      if (body.action !== "approve") return {};
+      if (body.action !== "approve") return;
       await qc.cancelQueries({ queryKey: key });
-      const before = qc.getQueryData<DocumentDetail>(key);
-      if (before) qc.setQueryData(key, approveLocally(before, valueId));
-      return { before };
+      qc.setQueryData<DocumentDetail>(
+        key,
+        (now) => now && approveLocally(now, valueId),
+      );
     },
-    onError: (_e, _vars, ctx) => {
-      if (ctx?.before) qc.setQueryData(key, ctx.before);
-    },
+    // No hand-made undo on failure: the refresh below fetches the truth. Putting back a saved
+    // copy would also undo the approvals pressed after this one (A, A, A).
     onSettled: refresh,
   });
 
@@ -243,7 +257,11 @@ export function Review() {
           <ThinkingShimmer className="text-3xl font-semibold tracking-[-0.03em]">
             {d.status === "queued" ? "In the queue" : "Reading PDF"}
           </ThinkingShimmer>
-          <LoadingSpinner text="Values will appear here once ready" />
+          {/* The spinner's own text is a pale shimmer that is hard to read, so the words are ours. */}
+          <LoadingSpinner showText={false} />
+          <p className="text-sm text-muted-foreground">
+            Values will appear here once ready
+          </p>
         </section>
       ) : d.status === "failed" ? (
         <section className="grid place-items-center gap-7 py-20">
@@ -290,12 +308,7 @@ function BackLink() {
   );
 }
 
-type ReviewMutation = UseMutationResult<
-  ValueDto,
-  Error,
-  ReviewVars,
-  { before?: DocumentDetail }
->;
+type ReviewMutation = UseMutationResult<ValueDto, Error, ReviewVars, void>;
 
 function Values({
   doc: d,
@@ -338,17 +351,40 @@ function Values({
   const canAct = (v: ValueDto) =>
     !readOnly && (v.state === "pending" || reopened.includes(v.id));
 
+  // When the reviewer last scrolled by hand: a wheel, a finger, or a scroll key. Zero means
+  // "not since the last selection". See the scroll effect below.
+  const scrolledAt = useRef(0);
+
   const select = (v: ValueDto | undefined) => {
     if (!v) return;
     setSelectedId(v.id);
+    // The scroll that brings this row into view is ours, not the reviewer's, so it must not pick another row.
+    scrolledAt.current = 0;
     document
       .getElementById(`row-${v.id}`)
       ?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   };
 
+  // Why a row's last save failed, kept per row. The mutation itself only remembers its newest
+  // call, so after A, A, A a failure of the first would otherwise show nowhere.
+  const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
+  const setRowError = (id: string, message: string | null) =>
+    setRowErrors(({ [id]: _old, ...rest }) =>
+      message ? { ...rest, [id]: message } : rest,
+    );
+
   const done = (v: ValueDto) => {
     setReopened((r) => r.filter((x) => x !== v.id));
     setCorrecting(null);
+  };
+
+  // mutateAsync, not mutate: its promise settles for every call. The callbacks passed to
+  // mutate() run only for the newest call, which drops the result of an earlier one.
+  const save = (v: ValueDto, body: ReviewRequest, then: () => void) => {
+    setRowError(v.id, null);
+    review
+      .mutateAsync({ valueId: v.id, body })
+      .then(then, (e: Error) => setRowError(v.id, e.message));
   };
 
   // The value to land on after this one is dealt with: the next that needs the reviewer, else any other.
@@ -360,29 +396,18 @@ function Values({
   };
 
   const approve = (v: ValueDto) => {
-    review.mutate(
-      { valueId: v.id, body: { action: "approve" } },
-      { onSuccess: () => done(v) },
-    );
+    save(v, { action: "approve" }, () => done(v));
     // Move on at once, so A, A, A works through the list.
     select(nextNeed(v));
   };
 
   const correct = (v: ValueDto, value: string, note: string) => {
     const next = nextNeed(v);
-    review.mutate(
-      {
-        valueId: v.id,
-        body: { action: "correct", value, note: note || undefined },
-      },
-      {
-        // A correction waits for the server, so the selection moves only once it is saved.
-        onSuccess: () => {
-          done(v);
-          select(next);
-        },
-      },
-    );
+    // A correction waits for the server, so the selection moves only once it is saved.
+    save(v, { action: "correct", value, note: note || undefined }, () => {
+      done(v);
+      select(next);
+    });
   };
 
   // No dependency list on purpose: the handler is re-bound each render so it never reads stale state.
@@ -390,8 +415,14 @@ function Values({
     function onKey(e: KeyboardEvent) {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       // Typing a correction must never trigger a shortcut.
-      const t = e.target as HTMLElement;
-      if (t.closest("input, textarea, select, [contenteditable]")) return;
+      const t = e.target;
+      if (
+        t instanceof Element &&
+        t.closest("input, textarea, select, [contenteditable]")
+      )
+        return;
+      // The upload dialog covers this screen. A key pressed there must not approve a value behind it.
+      if (document.querySelector("dialog[open]")) return;
       const i = ordered.findIndex((v) => v.id === selected?.id);
       const k = e.key.toLowerCase();
       if (k === "j") select(ordered[Math.min(i + 1, ordered.length - 1)]);
@@ -406,6 +437,67 @@ function Values({
     return () => window.removeEventListener("keydown", onKey);
   });
 
+  // Scrolling the page moves the selection with it, so the document on the right always shows the
+  // quote of the value being read. The listeners are bound once: binding them again on every
+  // render would cancel a measure that was waiting for its frame, and the last scroll would be lost.
+  // So the newest rows and state are read through this ref instead.
+  const now = useRef({ ordered, correcting });
+  now.current = { ordered, correcting };
+  useEffect(() => {
+    let frame = 0;
+    function follow() {
+      frame = 0;
+      const { ordered, correcting } = now.current;
+      // Not while a correction is being typed. And only for a scroll the reviewer made: the page
+      // also scrolls by itself (a selected row brought into view, cards changing group, the first
+      // load), and none of those may move the selection.
+      if (correcting || performance.now() - scrolledAt.current > 1000) return;
+      const room = document.documentElement.scrollHeight - window.innerHeight;
+      if (room <= 0) return;
+      // The reading line slides from the top of the window to the bottom as the page scrolls from
+      // start to end. A fixed line could never reach the last rows, because the page ends first.
+      const line = (window.scrollY / room) * window.innerHeight;
+      const rows = ordered.flatMap((v) => {
+        const r = document
+          .getElementById(`row-${v.id}`)
+          ?.getBoundingClientRect();
+        return r ? [{ id: v.id, top: r.top, bottom: r.bottom }] : [];
+      });
+      const at = rowAtLine(rows, line);
+      if (at) setSelectedId(at);
+    }
+    // At most one measure per painted frame, however many scroll events arrive.
+    const onScroll = () => {
+      frame ||= requestAnimationFrame(follow);
+    };
+    const byHand = () => {
+      scrolledAt.current = performance.now();
+    };
+    const SCROLL_KEYS = [
+      "ArrowUp",
+      "ArrowDown",
+      "PageUp",
+      "PageDown",
+      "Home",
+      "End",
+      " ",
+    ];
+    const byKey = (e: KeyboardEvent) => {
+      if (SCROLL_KEYS.includes(e.key)) byHand();
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("wheel", byHand, { passive: true });
+    window.addEventListener("touchmove", byHand, { passive: true });
+    window.addEventListener("keydown", byKey);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("wheel", byHand);
+      window.removeEventListener("touchmove", byHand);
+      window.removeEventListener("keydown", byKey);
+    };
+  }, []);
+
   const prevVersion =
     d.values.find((v) => v.previous)?.previous?.version ?? d.version - 1;
   const changed = groups.needsYou.filter((v) => v.change === "changed").length;
@@ -419,12 +511,11 @@ function Values({
       canAct={canAct(v)}
       readOnly={readOnly}
       correcting={correcting === v.id}
-      error={
-        review.isError && review.variables?.valueId === v.id
-          ? review.error.message
-          : null
-      }
+      error={rowErrors[v.id] ?? null}
       saving={review.isPending && review.variables?.valueId === v.id}
+      // Every Approve waits while a save is on its way: the next card glides into the place
+      // of the one just approved, and a double-click must not land on it.
+      busy={review.isPending}
       onSelect={() => setSelectedId(v.id)}
       onApprove={() => approve(v)}
       onCorrect={() => setCorrecting(v.id)}
@@ -451,13 +542,23 @@ function Values({
     <>
       <section className="grid gap-x-16 gap-y-6 pt-9 pb-8 md:grid-cols-[1.3fr_1fr] md:items-end">
         <div>
-          <NeedHeadline
-            as="h2"
-            size="md"
-            pending={p.pending}
-            done={`All ${p.total} checked`}
-          />
-          {allDone && (
+          {readOnly ? (
+            // An old version cannot be checked, so it must not read as "3 to check" or "all done".
+            <NeedHeadline
+              as="h2"
+              size="md"
+              pending={0}
+              done={`Version ${d.version}, read-only`}
+            />
+          ) : (
+            <NeedHeadline
+              as="h2"
+              size="md"
+              pending={p.pending}
+              done={`All ${p.total} checked`}
+            />
+          )}
+          {allDone && !readOnly && (
             <p className="mt-4 text-lg text-muted-foreground">
               {next ? (
                 <Link
@@ -480,6 +581,21 @@ function Values({
         {/* LayoutGroup: when a card changes group, the cards around it glide instead of jumping. */}
         <LayoutGroup id="values">
           <div className="flex min-w-0 flex-col gap-8">
+            {/* Above the list, not under it: in a long document the end is far below the fold. */}
+            {!readOnly && ordered.length > 0 && (
+              <p className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[13px] text-muted-foreground">
+                <span className="flex items-center gap-1.5">
+                  <Kbd>J</Kbd>
+                  <Kbd>K</Kbd> move
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <Kbd>A</Kbd> approve
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <Kbd>C</Kbd> correct
+                </span>
+              </p>
+            )}
             {group(
               "To check",
               changed > 0
@@ -498,18 +614,7 @@ function Values({
               groups.reviewed,
             )}
             {!readOnly && (
-              <p className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[13px] text-muted-foreground">
-                <span className="flex items-center gap-1.5">
-                  <Kbd>J</Kbd>
-                  <Kbd>K</Kbd> move
-                </span>
-                <span className="flex items-center gap-1.5">
-                  <Kbd>A</Kbd> approve
-                </span>
-                <span className="flex items-center gap-1.5">
-                  <Kbd>C</Kbd> correct
-                </span>
-              </p>
+              <AddValue docId={d.id} onAdded={(v) => setSelectedId(v.id)} />
             )}
           </div>
         </LayoutGroup>
@@ -518,6 +623,155 @@ function Values({
         </div>
       </div>
     </>
+  );
+}
+
+// The five stored types in a reviewer's words, each with how to write it.
+const VALUE_TYPES: [FieldType, string, string][] = [
+  ["string", "Text", "Write it as the document does."],
+  ["date", "Date", "Year first, like 2025-03-01."],
+  ["money", "Money", "Just the number, like 5230.29."],
+  ["percent", "Percent", "Just the number, like 4.2."],
+  ["number", "Number", "Just the number, like 24."],
+];
+
+/**
+ * A value the model missed, typed in by the reviewer. Closed, it is one quiet button under the
+ * list; open, a short form. The API stores it as a gap with a correction, so it shows up under
+ * "Checked" like any value a reviewer set by hand.
+ */
+function AddValue({
+  docId,
+  onAdded,
+}: {
+  docId: string;
+  onAdded: (v: ValueDto) => void;
+}) {
+  const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [type, setType] = useState<FieldType>("string");
+  // Why the typed value cannot be saved, found here before anything is sent.
+  const [problem, setProblem] = useState<string | null>(null);
+  const add = useMutation({
+    mutationFn: (body: AddValueRequest) => addValue(docId, body),
+    onSuccess: (v) => {
+      qc.invalidateQueries({ queryKey: ["document", docId] });
+      qc.invalidateQueries({ queryKey: ["documents"] });
+      setOpen(false);
+      setType("string");
+      onAdded(v);
+    },
+  });
+  const hint = VALUE_TYPES.find(([key]) => key === type)?.[2];
+
+  if (!open)
+    return (
+      <Button
+        variant="secondary"
+        className="self-start"
+        onClick={() => {
+          add.reset();
+          setProblem(null);
+          setOpen(true);
+        }}
+      >
+        <Plus className="size-4" />
+        Add a value the model missed
+      </Button>
+    );
+
+  return (
+    <Card className="gap-0 bg-card p-5">
+      <form
+        className="flex flex-col gap-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const f = new FormData(e.currentTarget);
+          const text = (name: string) => String(f.get(name) ?? "").trim();
+          // "$5,230.29" becomes "5230.29": people paste what the document shows.
+          const value = tidyValue(type, text("value"));
+          const why = valueProblem(type, value);
+          setProblem(why);
+          if (why) return;
+          add.mutate({
+            field: text("field"),
+            type,
+            value,
+            evidence: text("evidence") || undefined,
+            note: text("note") || undefined,
+          });
+        }}
+        onKeyDown={(e) => e.key === "Escape" && setOpen(false)}
+        // Any edit clears the last message, so an old error never sits under a fixed value.
+        onChange={() => {
+          setProblem(null);
+          add.reset();
+        }}
+      >
+        <h3 className="text-[15px] font-semibold">
+          Add a value the model missed
+        </h3>
+        <Input
+          name="field"
+          label="Name"
+          placeholder="payment_terms"
+          required
+          // Focus moves here because the reviewer just asked to type; Escape or Cancel leaves.
+          autoFocus
+        />
+        <p className="-mt-1 px-1 text-[13px] text-muted-foreground">
+          Saved in lower case with underscores: "Pet rule" becomes pet_rule.
+        </p>
+        <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_9rem]">
+          <Input name="value" label="Value" required />
+          {/* A native select: five options, no library, and the phone shows its own picker. */}
+          <label className="flex flex-col gap-1.5">
+            <span className="px-1 text-sm font-medium">Type</span>
+            <select
+              value={type}
+              onChange={(e) => setType(e.currentTarget.value as FieldType)}
+              className="h-11 rounded-[6px] border border-border bg-transparent px-3 text-base"
+            >
+              {VALUE_TYPES.map(([key, word]) => (
+                <option key={key} value={key}>
+                  {word}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <p className="-mt-1 px-1 text-[13px] text-muted-foreground">{hint}</p>
+        <Input
+          name="evidence"
+          label="Quote from the document (optional)"
+          placeholder="Copy the exact words that prove it"
+        />
+        <Input name="note" label="Note (optional)" />
+        <div className="flex gap-2">
+          <StatefulButton
+            type="submit"
+            size="sm"
+            state={add.isPending ? "loading" : "idle"}
+            loadingText="Saving"
+          >
+            Save value
+          </StatefulButton>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => setOpen(false)}
+          >
+            Cancel
+          </Button>
+        </div>
+        {(problem ?? add.error) && (
+          <p role="alert" className="text-sm text-fail-ink">
+            {problem ?? add.error?.message}
+          </p>
+        )}
+      </form>
+    </Card>
   );
 }
 
@@ -539,6 +793,8 @@ function prevLine(v: ValueDto): React.ReactNode {
   }
   if (v.state === "carried_over")
     return `${v.review?.action === "correct" ? "Corrected" : "Approved"} in v${prev?.version ?? "an earlier version"}`;
+  // Added by hand: there was no LLM value to correct, so only the reviewer's note is shown.
+  if (v.state === "corrected" && addedByHand(v)) return v.review?.note ?? null;
   if (v.state === "corrected")
     // Decision B2: the LLM's value stays visible beside the correction.
     return (
@@ -554,7 +810,9 @@ function prevLine(v: ValueDto): React.ReactNode {
 // The selected tab is a soft tint, not a filled block: the one filled button on the screen is Approve.
 const QUIET_TAB = {
   indicatorClassName: "bg-brand-soft",
-  className: "[&_[data-tabs-label]]:text-brand-ink",
+  // The copied tab sets outline-none, which hides the app's focus ring; these put it back.
+  className:
+    "[&_[data-tabs-label]]:text-brand-ink focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand",
 };
 
 // A plain pending value gets no badge: the "To check" heading already says it, and a badge on
@@ -566,7 +824,8 @@ function badgeFor(v: ValueDto, version: number): [ReviewTone, string] | null {
     return null;
   }
   if (v.state === "approved") return ["approved", "Approved"];
-  if (v.state === "corrected") return ["corrected", "Corrected"];
+  if (v.state === "corrected")
+    return ["corrected", addedByHand(v) ? "Added by hand" : "Corrected"];
   return ["carried", "Carried over"];
 }
 
@@ -579,6 +838,7 @@ function ValueRow(props: {
   correcting: boolean;
   error: string | null;
   saving: boolean;
+  busy: boolean;
   onSelect: () => void;
   onApprove: () => void;
   onCorrect: () => void;
@@ -600,8 +860,12 @@ function ValueRow(props: {
       <Card
         id={`row-${v.id}`}
         onClick={props.onSelect}
+        // Tabbing onto a row's button selects the row too, so A and the document pane
+        // always act on the row the keyboard is on.
+        onFocus={props.onSelect}
         className={cn(
-          "scroll-mt-28 cursor-pointer gap-0 bg-card p-5 transition-[border-color,box-shadow,background-color] duration-150 ease-lomi",
+          // The margins keep a row brought into view clear of the fixed header and footer.
+          "scroll-mt-28 scroll-mb-20 cursor-pointer gap-0 bg-card p-5 transition-[border-color,box-shadow,background-color] duration-150 ease-lomi",
           selected
             ? "border-brand shadow-[0_0_0_4px_var(--brand-soft)]"
             : "hover:border-border-strong",
@@ -629,8 +893,18 @@ function ValueRow(props: {
           </p>
         )}
         {v.evidence === null ? (
-          <blockquote className="mt-4 rounded-[8px] bg-need-soft px-3.5 py-3 text-sm leading-relaxed text-need-ink">
-            {v.gap_reason ?? "Not stated in this document."}
+          <blockquote
+            className={cn(
+              "mt-4 rounded-[8px] px-3.5 py-3 text-sm leading-relaxed",
+              // A gap is amber, it wants attention. A value added by hand with no quote is not a gap.
+              addedByHand(v)
+                ? "bg-muted text-muted-foreground"
+                : "bg-need-soft text-need-ink",
+            )}
+          >
+            {addedByHand(v)
+              ? "Added by a reviewer, with no quote."
+              : (v.gap_reason ?? "Not stated in this document.")}
           </blockquote>
         ) : (
           <blockquote className="mt-4 flex gap-2.5 rounded-[8px] bg-brand-soft/70 px-3.5 py-3 font-mono text-[13px] leading-relaxed text-brand-ink">
@@ -647,7 +921,8 @@ function ValueRow(props: {
               // The selected row holds the screen's one filled button; every other row is outlined.
               variant={selected ? "primary" : "secondary"}
               size="sm"
-              disabled={props.saving}
+              disabled={props.busy}
+              aria-keyshortcuts={selected ? "A" : undefined}
               // Approve moves the selection to the next pending value. Without this the
               // click would bubble to the row and select the approved one again.
               onClick={(e) => {
@@ -656,11 +931,25 @@ function ValueRow(props: {
               }}
             >
               {gap ? "Approve missing" : "Approve"}
-              {selected && <Kbd>A</Kbd>}
+              {/* Hidden from the button's name, or a screen reader says "Approve A". */}
+              {selected && (
+                <span aria-hidden="true">
+                  <Kbd>A</Kbd>
+                </span>
+              )}
             </Button>
-            <Button variant="secondary" size="sm" onClick={props.onCorrect}>
+            <Button
+              variant="secondary"
+              size="sm"
+              aria-keyshortcuts={selected ? "C" : undefined}
+              onClick={props.onCorrect}
+            >
               {gap ? "Set value" : "Correct"}
-              {selected && <Kbd>C</Kbd>}
+              {selected && (
+                <span aria-hidden="true">
+                  <Kbd>C</Kbd>
+                </span>
+              )}
             </Button>
           </div>
         )}
@@ -795,7 +1084,7 @@ function DocPane({
         ) : (
           <span className="font-mono text-xs text-muted-foreground">
             v{d.version}
-            {h ? `, quote on line ${h.line}` : ""}
+            {h ? ", quote highlighted" : ""}
           </span>
         )}
       </div>
@@ -809,7 +1098,9 @@ function DocPane({
       ) : (
         <pre
           ref={body}
-          className="relative max-h-[68dvh] overflow-auto px-6 py-5 font-mono text-[13px] leading-[1.75] whitespace-pre-wrap text-ink/80"
+          // overscroll-contain: reaching the end of the text must not scroll the page, which
+          // would move the selection and jump this pane to another quote.
+          className="relative max-h-[68dvh] overflow-auto overscroll-contain px-6 py-5 font-mono text-[13px] leading-[1.75] whitespace-pre-wrap text-ink/80"
         >
           {d.parsed_text === null ? (
             "No parsed text for this version."

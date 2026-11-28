@@ -6,14 +6,19 @@ import type {
 } from "@verbatim/core";
 import { describe, expect, it } from "vitest";
 import {
+  ADDED_BY_HAND_START,
+  addedByHand,
   approveLocally,
   groupValues,
   MAX_UPLOAD_BYTES,
   orderedValues,
   pdfProblem,
+  rowAtLine,
   shouldPoll,
   sortByNeed,
   splitAtEvidence,
+  tidyValue,
+  valueProblem,
 } from "./logic.ts";
 
 const zero: Progress = {
@@ -173,5 +178,74 @@ describe("pdfProblem", () => {
   it("refuses a file over 10 MB before reading it", async () => {
     const big = new Blob([new Uint8Array(MAX_UPLOAD_BYTES + 1)]);
     expect(await pdfProblem(big)).toBe("The file is over 10 MB.");
+  });
+});
+
+describe("rowAtLine", () => {
+  const rows = [
+    { id: "a", top: 100, bottom: 300 },
+    { id: "b", top: 320, bottom: 520 },
+  ];
+
+  it("picks the row the line is on", () => {
+    expect(rowAtLine(rows, 400)).toBe("b");
+  });
+
+  it("picks the nearest row when the line is above, below or between", () => {
+    expect(rowAtLine(rows, 0)).toBe("a");
+    expect(rowAtLine(rows, 900)).toBe("b");
+    expect(rowAtLine(rows, 305)).toBe("a");
+  });
+
+  it("is null with no rows", () => {
+    expect(rowAtLine([], 10)).toBeNull();
+  });
+});
+
+describe("tidyValue", () => {
+  it("strips signs and commas from the number types", () => {
+    expect(tidyValue("money", " $5,230.29 ")).toBe("5230.29");
+    expect(tidyValue("percent", "4.2 %")).toBe("4.2");
+    expect(tidyValue("number", "-24 months")).toBe("-24");
+  });
+
+  it("only trims text and dates", () => {
+    expect(tidyValue("string", "  Net 30 ")).toBe("Net 30");
+    expect(tidyValue("date", " 2025-03-01 ")).toBe("2025-03-01");
+  });
+});
+
+describe("valueProblem", () => {
+  it("names what a number type needs, even when tidying left nothing", () => {
+    expect(valueProblem("money", tidyValue("money", "lots"))).toBe(
+      "This type needs a number, like 5230.29.",
+    );
+    expect(valueProblem("percent", "4.2.1")).toBe(
+      "This type needs a number, like 5230.29.",
+    );
+    expect(valueProblem("money", "5230.29")).toBeNull();
+  });
+
+  it("wants a date year first", () => {
+    expect(valueProblem("date", "March 1, 2025")).toBe(
+      "A date is written year first, like 2025-03-01.",
+    );
+    expect(valueProblem("date", "2025-03-01")).toBeNull();
+  });
+
+  it("takes any text, but not nothing", () => {
+    expect(valueProblem("string", "no pets")).toBeNull();
+    expect(valueProblem("string", "")).toBe("Type a value first.");
+  });
+});
+
+describe("addedByHand", () => {
+  it("matches the reason the API writes", async () => {
+    // A runtime import is fine in a test; the app itself never imports values from core.
+    const { ADDED_BY_HAND } = await import("@verbatim/core");
+    expect(ADDED_BY_HAND.startsWith(ADDED_BY_HAND_START)).toBe(true);
+    expect(addedByHand({ gap_reason: ADDED_BY_HAND })).toBe(true);
+    expect(addedByHand({ gap_reason: "Not stated." })).toBe(false);
+    expect(addedByHand({ gap_reason: null })).toBe(false);
   });
 });

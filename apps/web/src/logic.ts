@@ -3,6 +3,7 @@
 import type {
   DocumentDetail,
   DocumentSummary,
+  FieldType,
   Progress,
   ValueDto,
   VersionStatus,
@@ -131,3 +132,69 @@ export async function pdfProblem(file: Blob): Promise<string | null> {
     ? null
     : "The file is not a PDF.";
 }
+
+/**
+ * The row a reading line falls on, or the nearest one when it falls between rows.
+ * `line`, `top` and `bottom` are all measured from the top of the window.
+ */
+export function rowAtLine(
+  rows: { id: string; top: number; bottom: number }[],
+  line: number,
+): string | null {
+  let best: string | null = null;
+  let bestGap = Number.POSITIVE_INFINITY;
+  for (const r of rows) {
+    const gap =
+      line < r.top ? r.top - line : line > r.bottom ? line - r.bottom : 0;
+    if (gap < bestGap) {
+      best = r.id;
+      bestGap = gap;
+    }
+  }
+  return best;
+}
+
+/**
+ * What a reviewer typed, in the form the API stores. People paste "$5,230.29" or "4.2 %";
+ * for the three number types everything but digits, the dot and a leading minus is dropped.
+ * Dates and text are only trimmed: guessing a date's order would be wrong half the time.
+ */
+export function tidyValue(type: FieldType, raw: string): string {
+  const text = raw.trim();
+  if (type === "string" || type === "date") return text;
+  const digits = text.replace(/[^\d.]/g, "");
+  return text.startsWith("-") ? `-${digits}` : digits;
+}
+
+/**
+ * Why a typed value cannot be saved as this type, or null when it can. Run after tidyValue, so
+ * "lots" as money has already become "" here. Says what the type needs, in the reviewer's words;
+ * the API checks the same thing and would only answer "does not fit its type".
+ */
+export function valueProblem(type: FieldType, value: string): string | null {
+  if (value === "") {
+    return type === "string" || type === "date"
+      ? "Type a value first."
+      : "This type needs a number, like 5230.29.";
+  }
+  if (type === "date" && !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return "A date is written year first, like 2025-03-01.";
+  }
+  if (
+    (type === "money" || type === "percent" || type === "number") &&
+    !/^-?\d+(\.\d+)?$/.test(value)
+  ) {
+    return "This type needs a number, like 5230.29.";
+  }
+  return null;
+}
+
+/**
+ * How the API marks a value a reviewer added by hand: the start of ADDED_BY_HAND in core.
+ * Written out here because importing the constant would pull zod into the browser bundle;
+ * a test in logic.test.ts fails if the two ever drift apart.
+ */
+export const ADDED_BY_HAND_START = "Added by a reviewer.";
+
+export const addedByHand = (v: Pick<ValueDto, "gap_reason">) =>
+  v.gap_reason?.startsWith(ADDED_BY_HAND_START) ?? false;

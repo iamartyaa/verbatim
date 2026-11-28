@@ -191,6 +191,12 @@
   .quote-mark {
     animation: none;
   }
+  /* The copied spinner brings its own style tag, later in the page. "main" in front makes
+     this rule the more specific one, so it wins whatever the order. */
+  main .loading-spinner-rotator,
+  main .loading-spinner-arc {
+    animation: none;
+  }
 }
 
 @utility scrollbar-hide {

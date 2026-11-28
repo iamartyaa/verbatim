@@ -1,4 +1,5 @@
 import type {
+  AddValueRequest,
   DocumentDetail,
   DocumentSummary,
   ReviewRequest,
@@ -25,6 +26,8 @@ export const UPLOAD_TYPES = [
   ["invoice", "Invoice"],
   ["lease", "Lease"],
   ["market_report", "Market report"],
+  // No field list for this one: the model picks the key values itself.
+  ["other", "Other"],
 ] as const;
 
 export const listDocuments = () => call<DocumentSummary[]>("/documents");
@@ -53,6 +56,14 @@ export function uploadVersion(id: string, file: File) {
 
 export const reviewValue = (id: string, body: ReviewRequest) =>
   call<ValueDto>(`/values/${encodeURIComponent(id)}/review`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+
+/** A value the model missed, typed in by the reviewer. */
+export const addValue = (id: string, body: AddValueRequest) =>
+  call<ValueDto>(`/documents/${encodeURIComponent(id)}/values`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),

@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { FileUp, X } from "lucide-react";
+import { ArrowUpRight, FileUp, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Link, Route, Routes, useNavigate } from "react-router";
@@ -20,7 +20,7 @@ const MORPH_TIMING = { duration: 0.42, ease: EASE_LOMI };
 export function App() {
   const [uploading, setUploading] = useState(false);
   return (
-    <div className="min-h-dvh">
+    <div className="flex min-h-dvh flex-col">
       <header className="sticky top-0 z-40 border-b border-border/70 bg-background/80 backdrop-blur-xl">
         <div className="mx-auto flex h-16 max-w-[1240px] items-center justify-between px-6">
           <Link to="/" aria-label="Verbatim, all documents">
@@ -54,11 +54,81 @@ export function App() {
           <UploadDialog key="upload" onDone={() => setUploading(false)} />
         )}
       </AnimatePresence>
-      <Routes>
-        <Route path="/" element={<DocumentList />} />
-        <Route path="/documents/:id" element={<Review />} />
-      </Routes>
+      {/* Takes the spare height, so the footer sits at the bottom of a short page. */}
+      <div className="flex-1">
+        <Routes>
+          <Route path="/" element={<DocumentList />} />
+          <Route path="/documents/:id" element={<Review />} />
+        </Routes>
+      </div>
+      <Footer />
     </div>
+  );
+}
+
+const FOOTER_LINKS = [
+  {
+    label: "GitHub",
+    hint: "The code for this project",
+    href: "https://github.com/iamartyaa/verbatim",
+    // The GitHub mark. The icon set dropped brand logos, so the two here are drawn inline.
+    path: "M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2.1c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.78 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.8 1.19 1.83 1.19 3.09 0 4.42-2.69 5.39-5.25 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z",
+  },
+  {
+    label: "@evilseyee",
+    hint: "Amartya on X",
+    href: "https://x.com/evilseyee",
+    path: "M18.9 1.5h3.68l-8.04 9.19L24 22.5h-7.4l-5.8-7.58-6.64 7.58H.47l8.6-9.83L0 1.5h7.6l5.24 6.93L18.9 1.5Zm-1.3 18.8h2.04L6.48 3.6H4.3l13.3 16.7Z",
+  },
+];
+
+function Footer() {
+  return (
+    // Stuck to the bottom of the window, like the header is to the top, so it is always in view.
+    <footer className="sticky bottom-0 z-30 border-t border-border/70 bg-background/80 backdrop-blur-xl">
+      <div className="mx-auto flex max-w-[1240px] flex-wrap items-center justify-between gap-x-8 px-6 py-1 text-sm text-muted-foreground">
+        {/* A div, not a p: the moving letters are drawn in a div, and a p cannot hold one. */}
+        <div className="flex flex-wrap items-baseline gap-x-1.5">
+          Built by
+          {/* The same letters-that-move-away-from-the-pointer as the wordmark, so the page ends as it starts. */}
+          {/* Drawn letter by letter, so a screen reader gets the name as one plain word instead. */}
+          <span className="sr-only">Amartya Yadav</span>
+          <span aria-hidden="true">
+            <MagneticScatterText text="Amartya Yadav" />
+          </span>
+          {/* The year is read when the page is drawn, so it never goes stale. */}
+          <span>in {new Date().getFullYear()}</span>
+        </div>
+        <ul className="flex items-center gap-1">
+          {FOOTER_LINKS.map((link) => (
+            <li key={link.label}>
+              <a
+                href={link.href}
+                target="_blank"
+                rel="noreferrer"
+                title={link.hint}
+                // min-h-11: a 44 px target, the size a thumb needs.
+                className="group flex min-h-11 items-center gap-2 rounded-[6px] px-3 font-semibold text-ink transition-colors duration-150 ease-lomi hover:bg-brand-soft hover:text-brand-ink"
+              >
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 24 24"
+                  className="size-4 fill-current transition-transform duration-300 ease-lomi group-hover:-rotate-12 group-hover:scale-110"
+                >
+                  <path d={link.path} />
+                </svg>
+                {link.label}
+                <ArrowUpRight
+                  aria-hidden="true"
+                  className="size-3.5 opacity-50 transition-[transform,opacity] duration-150 ease-lomi group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:opacity-100"
+                />
+                <span className="sr-only">, opens in a new tab</span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </footer>
   );
 }
 
@@ -173,7 +243,11 @@ function UploadDialog({ onDone }: { onDone: () => void }) {
               e.preventDefault();
               setOver(true);
             }}
-            onDragLeave={() => setOver(false)}
+            // Leaving for something inside the drop zone (the page drawing, the text) is not leaving.
+            onDragLeave={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node))
+                setOver(false);
+            }}
             onDrop={(e) => {
               e.preventDefault();
               setOver(false);
@@ -227,7 +301,7 @@ function UploadDialog({ onDone }: { onDone: () => void }) {
             <legend className="mb-2 font-mono text-xs text-muted-foreground">
               Document type
             </legend>
-            <div className="grid grid-cols-3 gap-1 rounded-[8px] border border-border bg-muted/60 p-1">
+            <div className="grid grid-cols-2 gap-1 rounded-[8px] border border-border bg-muted/60 p-1 sm:grid-cols-4">
               {UPLOAD_TYPES.map(([key, label]) => (
                 <label
                   key={key}
@@ -262,6 +336,12 @@ function UploadDialog({ onDone }: { onDone: () => void }) {
                 </label>
               ))}
             </div>
+            {/* Always one line tall, so picking a type never moves the Upload button. */}
+            <p className="mt-2 text-[13px] text-muted-foreground">
+              {type === "other"
+                ? "No fixed list. The model finds the key values in this PDF."
+                : "The model reads the values this type always has."}
+            </p>
           </fieldset>
 
           <div className="flex flex-col gap-2">

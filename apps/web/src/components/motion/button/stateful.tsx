@@ -1,7 +1,7 @@
 "use client";
 // beui.dev/components/motion/button/stateful
 
-import { Check, Loader2, X } from "lucide-react";
+import { Check, Loader2, RotateCcw } from "lucide-react";
 import {
   AnimatePresence,
   motion,
@@ -244,7 +244,8 @@ export const StatefulButton = forwardRef<HTMLButtonElement, StatefulButtonProps>
           ) : null}
           {state === "error" ? (
             <IconSlot keyId="error-icon">
-              <X className="h-4 w-4" />
+              {/* Changed from the upstream X: this state's label is "Try again", so the icon says retry too. */}
+              <RotateCcw className="h-4 w-4" />
             </IconSlot>
           ) : null}
         </AnimatePresence>

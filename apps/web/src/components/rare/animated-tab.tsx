@@ -43,6 +43,8 @@ export const AnimatedTabs: React.FC<AnimatedTabsProps> = ({
         return (
           <motion.button
             key={tab.id}
+            // The pill is only colour. This tells a screen reader which one is picked.
+            aria-pressed={isActive}
             onClick={() => {
               onChange(tab.id);
               setHoveredTab(null);
@@ -52,7 +54,7 @@ export const AnimatedTabs: React.FC<AnimatedTabsProps> = ({
             onTouchStart={() => setHoveredTab(null)}
             whileTap={{ scale: 0.95 }}
             className={cn(
-              'relative z-10 cursor-pointer rounded-full px-3 py-2 text-xs font-semibold whitespace-nowrap transition-colors duration-200 outline-none sm:px-4 sm:py-2.5 sm:text-sm md:px-6',
+              'relative z-10 cursor-pointer rounded-full px-3 py-2 text-xs font-semibold whitespace-nowrap transition-colors duration-200 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand sm:px-4 sm:py-2.5 sm:text-sm md:px-6',
               isActive
                 ? 'text-brand-ink' // Active text: a soft tint, so the switch never reads as a second filled button
                 : 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-500 dark:hover:text-zinc-300' // Inactive text

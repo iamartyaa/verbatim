@@ -3,7 +3,7 @@
 // (src/components/rare). What is here is only what neither library has.
 import type { Progress, VersionStatus } from "@verbatim/core";
 import { CornerDownRight, PenLine } from "lucide-react";
-import { motion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 import {
   AnimatedBadge,
   type AnimatedBadgeStatus,
@@ -19,7 +19,9 @@ export const EASE_LOMI = [0.22, 1, 0.36, 1] as const;
 const STATUS: Record<VersionStatus, [AnimatedBadgeStatus, string]> = {
   queued: ["neutral", "Queued"],
   extracting: ["loading", "Extracting"],
-  extracted: ["success", "Extracted"],
+  // Neutral, not green: green means a person approved it, and an extracted document may
+  // still have every value waiting.
+  extracted: ["neutral", "Extracted"],
   failed: ["danger", "Failed"],
 };
 
@@ -152,14 +154,21 @@ const LINES = [14, 22, 30, 38];
 export function DocGlyph({
   status,
   size = 52,
-  loopDelay,
+  checked,
 }: {
   status: VersionStatus;
   size?: number;
-  /** Set it and the tick keeps arriving and leaving, this many seconds into each round. */
-  loopDelay?: number;
+  /**
+   * For an extracted document: true when every value is checked (a green tick, because a
+   * person finished it), false when some are waiting (no tick, so it never looks done).
+   * Left out, the tick is plain ink: "this is in", as in the upload dialog.
+   */
+  checked?: boolean;
 }) {
   const reading = status === "extracting";
+  // MotionConfig stops movement for people who ask for less motion, but not a fade that loops.
+  const still = useReducedMotion();
+  const pulse = reading && !still;
   const waiting = status === "queued";
   const failed = status === "failed";
   return (
@@ -225,9 +234,9 @@ export function DocGlyph({
                   : "fill-ink/20"
             }
             // While reading, each line lights up in turn, top to bottom, like a finger moving down the page.
-            animate={reading ? { opacity: [0.35, 1, 0.35] } : { opacity: 1 }}
+            animate={pulse ? { opacity: [0.35, 1, 0.35] } : { opacity: 1 }}
             transition={
-              reading
+              pulse
                 ? {
                     duration: 1.6,
                     repeat: Number.POSITIVE_INFINITY,
@@ -248,24 +257,16 @@ export function DocGlyph({
           />
         )}
       </svg>
-      {(status === "extracted" || failed) && (
+      {(failed || (status === "extracted" && checked !== false)) && (
         <motion.span
           className={cn(
             "absolute -right-1.5 -bottom-1 grid size-[38%] place-items-center rounded-full text-white ring-2 ring-card",
-            failed ? "bg-fail" : "bg-done",
+            // Green only when a person checked everything, for the same reason as the Extracted badge.
+            failed ? "bg-fail" : checked ? "bg-done" : "bg-ink",
           )}
           initial={{ scale: 0 }}
-          animate={{ scale: loopDelay === undefined ? 1 : [0, 1.18, 1, 1, 0] }}
-          transition={
-            loopDelay === undefined
-              ? { type: "spring", stiffness: 500, damping: 18 }
-              : {
-                  duration: 4.4,
-                  times: [0, 0.07, 0.13, 0.88, 1],
-                  delay: loopDelay,
-                  repeat: Number.POSITIVE_INFINITY,
-                }
-          }
+          animate={{ scale: 1 }}
+          transition={{ type: "spring", stiffness: 500, damping: 18 }}
         >
           <svg
             viewBox="0 0 12 12"
@@ -364,16 +365,5 @@ export function NeedHeadline({
         text={pending === 1 ? ["value", "to check"] : ["values", "to check"]}
       />
     </Tag>
-  );
-}
-
-/** Three small pages, ticked one after another, round and round: the product in one loop. */
-export function CheckLoop() {
-  return (
-    <div aria-hidden="true" className="flex items-end gap-4">
-      {[0, 1, 2].map((i) => (
-        <DocGlyph key={i} status="extracted" size={40} loopDelay={i * 0.5} />
-      ))}
-    </div>
   );
 }
