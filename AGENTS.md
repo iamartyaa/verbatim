@@ -102,7 +102,7 @@ All optional. Set them in `.env` or in the shell; `docker-compose.yml` has the d
 | `LLM_MODE` | `anthropic` | `fake` for the scripted LLM |
 | `FAKE_LLM_DELAY_MS`, `FAKE_LLM_FAIL`, `FAKE_LLM_BAD_QUOTE` | off | The fake LLM's switches, section 3 |
 | `LEASE_SECONDS`, `SWEEP_SECONDS` | 90, 10 | How long a worker owns a version, and how often the sweeper looks |
-| `WEB_PORT`, `API_PORT`, `POSTGRES_PORT`, `REDIS_PORT` | 8080, 3000, 54320, 63790 | Host ports, if one is taken |
+| `WEB_PORT`, `API_PORT`, `POSTGRES_PORT`, `REDIS_PORT` | 8080, 3000, 15432, 16379 | Host ports, if one is taken |
 
 ## 7. Questions that come up
 
@@ -110,7 +110,7 @@ All optional. Set them in `.env` or in the shell; `docker-compose.yml` has the d
 
 **`failed` with "LLM said 401." or "LLM said 404."** The key is wrong, or it cannot use the model in `ANTHROPIC_MODEL`.
 
-**"port is already allocated".** Something on the machine uses that port. Set the matching `*_PORT` from section 6 and start again.
+**"port is already allocated", or on Windows "ports are not available ... forbidden by its access permissions".** Something on the machine uses that port, or Windows has reserved it (`netsh interface ipv4 show excludedportrange protocol=tcp` lists the reserved ranges). Set the matching `*_PORT` from section 6 to a free port below 32768 and start again.
 
 **A document sits on `extracting` after I killed the worker.** That is the lease. The dead worker's claim runs out after 90 seconds, the sweeper puts the row back to `queued` within 10 more, and it extracts. Three crashes in a row end as `failed` with "Worker stopped 3 times while extracting".
 
