@@ -187,7 +187,7 @@ The look comes from lomilabs.ai (fonts, ink, the blue, the easing curve) on a li
 - **Review** (`/documents/:id`): headline "N values to check"; "To check" group first, "Carried over" and "Checked" below; each card is value, quote, state and actions; Correct opens a form inside the row; gaps show their reason; changed values show the previous value and review. Right side: the parsed text with the selected quote highlighted, and an Original PDF tab (an iframe on the file route). A version switch shows older versions read-only. Keys: J/K move, A approve, C correct.
 - Poll every 2 seconds while any document is `queued` or `extracting`; stop otherwise.
 - Approve updates the row at once and saves behind it.
-- No modals, no side-stripe borders, one filled button per view. Motion says what changed (a count rolls, a bar grows, a card glides to its new group) and stops for people who ask for less motion.
+- One modal only: upload, which grows out of the Upload button and shrinks back into it. No side-stripe borders, one filled button per view. Motion says what changed (a count rolls, a bar grows, a card glides to its new group) and stops for people who ask for less motion.
 
 Money is stored as plain digits; show values as stored. The quote beside it carries the currency sign. (The drawings show a formatted amount; the stored form wins.)
 

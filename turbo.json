@@ -3,8 +3,7 @@
   "globalDependencies": [
     "biome.json",
     "tsconfig.base.json",
-    "fixtures/**",
-    "design/**"
+    "fixtures/**"
   ],
   "tasks": {
     "build": {

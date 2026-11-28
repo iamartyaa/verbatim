@@ -110,6 +110,8 @@ export function DocumentList() {
           </div>
         )}
       </section>
+      {/* Same size and weight as the group headings on the review page ("To check", "Checked"). */}
+      <h2 className="mb-3 text-[15px] font-semibold">Documents uploaded</h2>
       <ul className="grid gap-5 [grid-template-columns:repeat(auto-fill,minmax(320px,1fr))]">
         {sorted.map((d, i) => (
           <DocCard key={d.id} doc={d} index={i} />
@@ -158,12 +160,12 @@ function DocCard({ doc, index }: { doc: DocumentSummary; index: number }) {
             <StatusBadge status={doc.status} />
           </div>
           <div>
-            <h2 className="text-[22px] font-semibold leading-tight tracking-[-0.02em]">
+            <h3 className="text-[22px] font-semibold leading-tight tracking-[-0.02em]">
               {/* The title link is stretched over the whole card: one target, one tab stop. */}
               <Link to={`/documents/${doc.id}`} className={CARD_TARGET_CLASS}>
                 {doc.title}
               </Link>
-            </h2>
+            </h3>
             <p className="mt-1.5 font-mono text-xs text-muted-foreground">
               {doc.type} · v{doc.version}
             </p>

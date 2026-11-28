@@ -183,7 +183,10 @@ function Digit({
     // without moving that baseline the way overflow: hidden would.
     <span
       className={cn(
-        "relative inline-block text-center [clip-path:inset(0)]",
+        // clip-path hides the strip of ten digits, but hidden paint still counts toward the page's
+        // scroll height, which left a screen of empty space under the page. overflow-clip removes
+        // the strip from the scroll height and, unlike overflow-hidden, keeps the text baseline.
+        "relative inline-block text-center overflow-clip [clip-path:inset(0)]",
         className,
       )}
       style={{

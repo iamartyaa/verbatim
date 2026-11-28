@@ -452,15 +452,13 @@ function Values({
           {allDone && (
             <p className="mt-4 text-lg text-muted-foreground">
               {next ? (
-                <>
-                  <Link
-                    to={`/documents/${next.id}`}
-                    className="group inline-flex items-center gap-1 font-semibold text-brand-ink"
-                  >
-                    Open {next.title}
-                    <ArrowRight className="size-4 transition-transform duration-150 ease-lomi group-hover:translate-x-1" />
-                  </Link>
-                </>
+                <Link
+                  to={`/documents/${next.id}`}
+                  className="group inline-flex items-center gap-1 font-semibold text-brand-ink"
+                >
+                  Open {next.title}
+                  <ArrowRight className="size-4 transition-transform duration-150 ease-lomi group-hover:translate-x-1" />
+                </Link>
               ) : (
                 "No other documents left."
               )}
@@ -545,11 +543,19 @@ function prevLine(v: ValueDto): React.ReactNode {
   return null;
 }
 
-function badgeFor(v: ValueDto, version: number): [ReviewTone, string] {
+// The selected tab is a soft tint, not a filled block: the one filled button on the screen is Approve.
+const QUIET_TAB = {
+  indicatorClassName: "bg-brand-soft",
+  className: "[&_[data-tabs-label]]:text-brand-ink",
+};
+
+// A plain pending value gets no badge: the "To check" heading already says it, and a badge on
+// every row would point at nothing. A badge here always means something extra: a gap or a change.
+function badgeFor(v: ValueDto, version: number): [ReviewTone, string] | null {
   if (v.state === "pending") {
     if (v.value === null) return ["gap", "Gap"];
     if (v.change === "changed") return ["pending", `Changed in v${version}`];
-    return ["pending", "Pending"];
+    return null;
   }
   if (v.state === "approved") return ["approved", "Approved"];
   if (v.state === "corrected") return ["corrected", "Corrected"];
@@ -575,7 +581,7 @@ function ValueRow(props: {
   const { v, selected, canAct, correcting } = props;
   const gap = v.value === null;
   const prev = prevLine(v);
-  const [tone, word] = badgeFor(v, props.version);
+  const badge = badgeFor(v, props.version);
 
   return (
     <motion.div
@@ -599,7 +605,7 @@ function ValueRow(props: {
           <span className="rounded-[4px] bg-muted px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
             {v.field}
           </span>
-          <StateBadge tone={tone}>{word}</StateBadge>
+          {badge && <StateBadge tone={badge[0]}>{badge[1]}</StateBadge>}
         </div>
         <p
           className={cn(
@@ -760,20 +766,37 @@ function DocPane({
           variant="segment"
         >
           <TabsList>
-            <TabsTrigger value="text">Parsed text</TabsTrigger>
-            <TabsTrigger value="pdf">Original PDF</TabsTrigger>
+            <TabsTrigger value="text" {...QUIET_TAB}>
+              Parsed text
+            </TabsTrigger>
+            <TabsTrigger value="pdf" {...QUIET_TAB}>
+              Original PDF
+            </TabsTrigger>
           </TabsList>
         </Tabs>
-        <span className="font-mono text-xs text-muted-foreground">
-          v{d.version}
-          {tab === "text" && h ? `, quote on line ${h.line}` : ""}
-        </span>
+        {tab === "pdf" ? (
+          // The panel is narrow, so the full-size page is one click away.
+          <a
+            className="text-xs font-semibold text-brand-ink underline-offset-4 hover:underline"
+            href={fileUrl(d.id, d.version)}
+            target="_blank"
+            rel="noreferrer"
+          >
+            Open full size
+          </a>
+        ) : (
+          <span className="font-mono text-xs text-muted-foreground">
+            v{d.version}
+            {h ? `, quote on line ${h.line}` : ""}
+          </span>
+        )}
       </div>
       {tab === "pdf" ? (
         <iframe
           className="h-[68dvh] w-full"
           title={`Original PDF, version ${d.version}`}
-          src={fileUrl(d.id, d.version)}
+          // Fit the page to the panel's width and hide the viewer's thumbnail strip, so the text is as large as it can be.
+          src={`${fileUrl(d.id, d.version)}#view=FitH&navpanes=0`}
         />
       ) : (
         <pre

@@ -136,7 +136,7 @@ export default function LiquidButton({
         type="button"
         onClick={onClick}
         className={cn(
-          'group relative inline-flex cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent p-0 outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2'
+          'group relative inline-flex cursor-pointer items-center justify-center rounded-[6px] border-0 bg-transparent p-0 outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2'
         )}
         whileHover={{ scale: 1.025 }}
         whileTap={{ scale: 0.96 }}
@@ -145,24 +145,24 @@ export default function LiquidButton({
       >
         {/* Liquid Body Layer (Processed through SVG Gooey Filter) */}
         <div
-          className="relative z-10 w-full rounded-lg"
+          className="relative z-10 w-full rounded-[6px]"
           style={{ filter: `url(#${filterId})` }}
         >
-          {/* Main Solid Button Base with 3D liquid volume */}
+          {/* The button base: one flat shape in one colour.
+              Everything inside this filtered layer must be the same flat colour with no shadow or
+              highlight. The goo filter blurs the layer and then hardens the blur into a solid edge,
+              so a soft shadow becomes a second, larger outline and a highlight becomes a lighter
+              shape inside it. That was the "oval inside the rectangle". */}
           <div
             className={cn(
-              'relative z-10 flex min-h-[46px] min-w-[144px] items-center justify-center rounded-lg px-7 py-2.5 transition-colors duration-200 overflow-hidden',
-              'shadow-[inset_0_1.5px_1px_rgba(255,255,255,0.7),inset_0_-2px_4px_rgba(0,0,0,0.12),0_4px_12px_rgba(0,0,0,0.08)] dark:shadow-[inset_0_1.5px_1px_rgba(255,255,255,0.85),inset_0_-2px_5px_rgba(0,0,0,0.25),0_6px_18px_rgba(0,0,0,0.5)]',
+              'relative z-10 flex min-h-[40px] items-center justify-center rounded-[6px] px-5 py-2 transition-colors duration-200',
               backgroundColor
             )}
           >
             {/* Invisible layout spacer so the button base conforms precisely to content dimensions */}
-            <span className="invisible select-none flex items-center justify-center gap-2 text-sm font-semibold tracking-wide md:text-base whitespace-nowrap">
+            <span className="invisible select-none flex items-center justify-center gap-2 text-sm font-semibold whitespace-nowrap">
               {children || text}
             </span>
-
-            {/* Glossy Liquid Specular Sheen (Curved meniscus highlight) */}
-            <div className="pointer-events-none absolute inset-x-3 top-0.5 h-[38%] rounded-t-full bg-gradient-to-b from-white/35 via-white/10 to-transparent dark:from-white/45 dark:via-white/15" />
           </div>
 
           {/* Curated Snappy Liquid Droplets */}
@@ -214,7 +214,7 @@ export default function LiquidButton({
         {/* Crisp Unfiltered Foreground Content (Centered over button, never blurred by SVG filter) */}
         <span
           className={cn(
-            'pointer-events-none absolute inset-0 z-20 flex items-center justify-center gap-2 px-7 py-2.5 text-sm font-semibold tracking-wide transition-colors md:text-base select-none whitespace-nowrap',
+            'pointer-events-none absolute inset-0 z-20 flex items-center justify-center gap-2 px-5 py-2 text-sm font-semibold transition-colors select-none whitespace-nowrap',
             textColor
           )}
         >

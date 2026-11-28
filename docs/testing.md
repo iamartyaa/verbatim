@@ -69,7 +69,7 @@ Open `http://localhost:8080`.
 | Click "Original PDF" | The PDF itself, in the browser's viewer. |
 | Approve all five invoice values, then "Add new version" with `fixtures/documents/invoice-001.v2.pdf` | A burst of confetti on the fifth approve. After the upload, the status goes Queued, Extracting, Extracted by itself, with a page being read. Then "2 values to check": due date and total, each showing the version 1 value struck through. Three cards under "Carried over". |
 | Switch to v1 with the version switch | The five version 1 values and reviews, read-only. |
-| Upload any PDF with no text, or a file that is not a PDF | Not a PDF: an error under the upload panel. No text: the document shows Failed with "No text found in this PDF". |
+| Upload any PDF with no text, or a file that is not a PDF | Not a PDF: an error inside the upload dialog. No text: the document shows Failed with "No text found in this PDF". |
 
 With no key in `.env` and the real LLM, the three documents show Failed with "No API key set". Add the key, run `docker compose up -d worker`, and press Retry.
 

@@ -54,7 +54,7 @@ export const AnimatedTabs: React.FC<AnimatedTabsProps> = ({
             className={cn(
               'relative z-10 cursor-pointer rounded-full px-3 py-2 text-xs font-semibold whitespace-nowrap transition-colors duration-200 outline-none sm:px-4 sm:py-2.5 sm:text-sm md:px-6',
               isActive
-                ? 'text-white dark:text-black' // Active text
+                ? 'text-brand-ink' // Active text: a soft tint, so the switch never reads as a second filled button
                 : 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-500 dark:hover:text-zinc-300' // Inactive text
             )}
             style={{
@@ -65,7 +65,7 @@ export const AnimatedTabs: React.FC<AnimatedTabsProps> = ({
             {isActive && (
               <motion.div
                 layoutId="active-pill"
-                className="absolute inset-0 z-[-1] rounded-full bg-ink"
+                className="absolute inset-0 z-[-1] rounded-full bg-brand-soft"
                 transition={{
                   type: 'spring',
                   stiffness: 320,
