@@ -227,24 +227,3 @@ Integration, with real Postgres and Redis and the fake LLM. These run as their o
 ## 12. Cut on purpose
 
 No OCR, no login, no second LLM provider, no browser tests, no highlighting inside the PDF page. Each goes in the README with what would come next. If time runs short, cut in this order: deploy, the Original PDF tab, versions-in-order (fall back to 409), screen polish, integration tests beyond the five above.
-
-## 13. Build blocks
-
-One session per block. A block is done only when its check passes.
-
-1. **Skeleton** — repo, pnpm, turbo, five workspaces, compose with Postgres and Redis, schema, first migration, seed. *Check:* compose up shows three `queued` documents from `GET /documents`.
-2. **Pipeline with the fake LLM** — upload, doorbell, claim, finish, fail, retry, sweeper, versions in order, the integration tests. *Check:* a kill, a restart and a `FLUSHALL` all recover with no help.
-3. **Real extraction** — unpdf, prompt, structured output, checks, gaps, attempts log, `core` tests. *Check:* the three seeded documents extract and the market report shows one gap.
-4. **Reviews and carry-over** — review route, progress, carry-over, old versions readable. *Check:* invoice version 2 leaves exactly two values pending.
-5. **Web** — both screens from the design system. *Check:* a reviewer sees what needs them within five seconds.
-6. **Dry run** — every row of the checklist's "Dry run before you send", from a fresh clone.
-7. **README**, then video, then deploy in a 90-minute box, then submit. The README is short and covers what the brief lists: how to run it and what to click first; the monorepo layout and why; the schema and how versions, values and reviews relate; what lives in Redis and in Postgres and how they stay in step when one fails; the open decisions (a short list that links to `DECISIONS.md`); what was cut and what comes next; what changes at 10,000 documents. It also states the meaning of "unchanged", what happens to a new version mid-extraction, and why the screen polls.
-
-## 14. Working rules
-
-- The session logs are submitted in a public gist. No secrets, and nothing about other projects, in any session.
-- The LLM key is typed into `.env` by hand. Never ask for it and never print it.
-- Commits use the repo's local git identity. Check `git config user.email` before the first commit. Commit only when asked. Work on a branch, not `main`.
-- Say why at each choice that is not obvious. Every line has to be explained in an interview.
-- Build the smallest thing that meets this spec. No abstraction with one user.
-- The requirement checklist is at `claude.ai/artifact/UqUYNAtqFW7Tmu2ct2T2rF`.

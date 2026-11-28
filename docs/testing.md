@@ -36,7 +36,7 @@ If it fails early with "port is already allocated", another program is using a p
 
 ```sh
 # PowerShell
-$env:API_PORT = "3001"; $env:WEB_PORT = "8081"; $env:POSTGRES_PORT = "5433"; $env:REDIS_PORT = "6380"
+$env:API_PORT = "3001"; $env:WEB_PORT = "8081"
 ```
 
 ## Step 2: the real LLM

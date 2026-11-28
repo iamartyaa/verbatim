@@ -8,37 +8,79 @@ This is a take-home assignment for Lomi Labs. The brief is at [Lomi-Labs/take-ho
 
 ## Run it
 
-```sh
-cp .env.example .env   # then type your Anthropic key into .env
-docker compose up
-```
+You need Docker (Desktop, or Engine with Compose v2) and an Anthropic API key. Nothing else.
 
-This starts Postgres, Redis, the migrations and seed, the API, the worker and the review screen. Open `http://localhost:8080`. The three sample documents are already there; click the invoice first, check each value against its highlighted quote, and approve or correct it. Then upload `fixtures/documents/invoice-001.v2.pdf` as a new version of it and see which reviews carry over.
+1. Clone the repo and go into it.
+2. Make your `.env` and type the key after `ANTHROPIC_API_KEY=`:
+   ```sh
+   cp .env.example .env          # PowerShell: Copy-Item .env.example .env
+   ```
+3. Start everything:
+   ```sh
+   docker compose up
+   ```
+   The first build takes a few minutes. This starts Postgres, Redis, the migrations and seed, the API, the worker and the review screen.
+4. Open `http://localhost:8080`. The three sample documents are there, and within about a minute each goes from Queued to Extracted by itself.
 
-With no key in `.env`, the seeded documents show `failed` with "No API key set". Add the key, run `docker compose up -d worker` so it reads the key, and press Retry.
-
-To try it with no key and no cost, use the scripted fake LLM instead:
+No key? Use the scripted fake LLM. It costs nothing and knows the three sample documents:
 
 ```sh
 LLM_MODE=fake docker compose up              # macOS, Linux, Git Bash
 $env:LLM_MODE = "fake"; docker compose up    # PowerShell
 ```
 
-### Check it
+### What to click first
+
+1. **The invoice.** Five values, each beside its source quote. Click a value: the quote is highlighted in the document on the right.
+2. **Approve or correct.** Use the buttons, or the keys `A` and `C` (`J` and `K` move). A correction keeps the LLM's value beside it.
+3. **A new version.** Approve all five, then "Add new version" with `fixtures/documents/invoice-001.v2.pdf`. Exactly two values come back to check, `due_date` and `total_amount`, each with its old value and review beside it. The other three are carried over. Switch to v1: it is still there, read-only.
+4. **A gap.** Open the market report. `median_household_income` says Missing, with the reason. The report never states it.
+5. **Upload.** "Upload PDF" in the top bar takes a new document of any of the three types, or Other.
+
+### Try what the brief says it will test
+
+To make "mid-extraction" easy to hit, slow the fake LLM down and restart only the worker:
 
 ```sh
-node scripts/e2e.mjs            # from a clean state, with the fake LLM; takes several minutes
+LLM_MODE=fake FAKE_LLM_DELAY_MS=20000 docker compose up -d worker
+# PowerShell: $env:LLM_MODE = "fake"; $env:FAKE_LLM_DELAY_MS = "20000"; docker compose up -d worker
+```
+
+| Test | Do this, right after an upload | What happens |
+| --- | --- | --- |
+| Upload is instant | Upload a PDF | The answer comes back at once; the card shows Queued, then Extracting |
+| A restart loses no work | `docker compose restart` | The document ends Extracted |
+| A killed container | `docker compose kill worker`, then `docker compose up -d worker` | Extracted again within about 100 seconds: the dead worker's 90-second claim has to run out first |
+| A Redis flush | `docker compose exec redis redis-cli FLUSHALL`, then `docker compose restart` | No value, review or status is lost; anything unfinished finishes |
+| A failure is a state | Set `FAKE_LLM_FAIL=1` the same way, then upload | Failed, with a reason and a Retry button |
+| A new version mid-extraction | "Add new version" while the first is still Extracting | Accepted and queued; the versions extract in order |
+
+### Check it with one command
+
+```sh
+node scripts/e2e.mjs            # everything above and more, with the fake LLM; about 10 minutes
 node scripts/e2e.mjs --real     # then a short pass with the real LLM (needs the key in .env)
 node scripts/e2e.mjs --keep     # leave the stack running at the end
 ```
 
-It needs only Node 22 and Docker. It wipes this project's containers and database volume, builds, and checks the seed, uploads, failure and Retry, the evidence check, reviews, carry-over, a killed worker, a restart, a Redis `FLUSHALL`, a new version mid-extraction and duplicates, then runs the integration tests. It writes `verify-report.txt` and exits 1 if anything failed. It never reads `.env`.
+It needs only Node 22 and Docker. It **wipes this project's containers and database volume**, builds, runs 67 checks, then the integration tests. It writes `verify-report.txt` and exits 1 if anything failed. It never reads `.env`.
 
-The integration tests alone, against a separate `verbatim_test` database and Redis database 1, so they never touch the seeded data or the real queue:
+The integration tests alone, on a separate `verbatim_test` database and Redis database 1, so they never touch the seeded data or the real queue:
 
 ```sh
 docker compose --profile test run --rm tests
 ```
+
+### If something goes wrong
+
+- **"port is already allocated".** Something else uses that port. Set `WEB_PORT`, `API_PORT`, `POSTGRES_PORT` or `REDIS_PORT` in `.env` and start again.
+- **The documents say Failed, "No API key set".** Add the key to `.env`, run `docker compose up -d worker` so the worker reads it, and press Retry on each card.
+- **Failed, "LLM said 401." or "LLM said 404."** The key is wrong, or it cannot use the model. Set `ANTHROPIC_MODEL` in `.env`.
+- **Stuck on Extracting after a kill.** Not stuck: see the 100 seconds in the table above.
+- **Start over.** `docker compose down -v`, then `docker compose up`.
+- **Logs.** `docker compose logs -f worker`. The prompt and the raw answer of every try are in the `extraction_attempts` table.
+
+An AI agent can run and check all of this from [AGENTS.md](AGENTS.md), which has the commands, the expected output and a longer list of questions.
 
 ## Tested
 
@@ -134,11 +176,11 @@ Two small additions. Both go through the same checks as everything else, and nei
 
 ## Develop
 
-Needs Node 22 and pnpm 10 (`corepack enable`).
+Needs Node 22 and pnpm 10 (`corepack enable`). No Docker and no services are needed for this:
 
 ```sh
 pnpm install
-pnpm turbo run build lint typecheck test
+pnpm turbo run build lint typecheck test   # 21 tasks, 140 unit tests
 ```
 
 On Windows, clone into a short path such as `C:\code\verbatim`. Prisma's install script runs from a folder about 70 characters below the repo root, and once that path reaches Windows' 260-character limit `pnpm install` fails with "readStream must be readable". `docker compose up` is not affected: the install runs inside the Linux image.
