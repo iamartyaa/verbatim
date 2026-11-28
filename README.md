@@ -88,8 +88,9 @@ Put the switches in `.env`, not on the command line. The worker reads them from 
 | Test | Do this, right after an upload | What happens |
 | --- | --- | --- |
 | Upload is instant | Upload a PDF | The answer comes back at once; the card shows Queued, then Extracting |
-| A restart loses no work | `docker compose restart` | The document ends Extracted |
+| A restart loses no work | `docker compose restart` | The document ends Extracted. The restart waits for the job in hand to finish |
 | A killed container | `docker compose kill worker`, then `docker compose up -d worker` | Extracted again within about 100 seconds: the dead worker's 90-second claim has to run out first |
+| A clean stop | `docker compose stop worker`, then `docker compose start worker` | The worker finishes the job it is on before it stops (it is given 75 seconds), so nothing has to be recovered |
 | A Redis flush | `docker compose exec redis redis-cli FLUSHALL`, then `docker compose restart` | No value, review or status is lost; anything unfinished finishes |
 | Redis is down | `docker compose stop redis`, upload a PDF, then `docker compose start redis` | The upload still answers at once and waits as Queued. It extracts within about 10 seconds of Redis coming back |
 | A failure is a state | Set `FAKE_LLM_FAIL=1` in `.env` the same way, then upload | Failed, with a reason and a Retry button. Empty the switch, `docker compose up -d worker`, press Retry: Extracted |
@@ -187,6 +188,7 @@ Short answers here; the reasoning and the options turned down are in [DECISIONS.
 - **"Unchanged" evidence:** the old quote is still in the new text and the new value equals the old one. It does not depend on where the text sits or which sentence the LLM quoted this time.
 - **New version mid-extraction:** accepted and queued. Versions of one document extract in order.
 - **Failures:** a version becomes `failed` with a reason, and a person presses Retry.
+- **Which version takes reviews:** the newest extracted one. A new upload that is still queued, extracting or failed does not lock the version before it.
 - **Screen updates:** polling every 2 seconds, only while something is queued or extracting.
 - **Parsed text:** stored on the version row and never changed.
 
@@ -220,7 +222,7 @@ Needs Node 22 and pnpm 10 (`corepack enable`). No Docker and no services are nee
 
 ```sh
 pnpm install
-pnpm turbo run build lint typecheck test   # 21 tasks, 140 unit tests
+pnpm turbo run build lint typecheck test   # 21 tasks, 144 unit tests
 ```
 
 On Windows, clone into a short path such as `C:\code\verbatim`. Prisma's install script runs from a folder about 70 characters below the repo root, and once that path reaches Windows' 260-character limit `pnpm install` fails with "readStream must be readable". `docker compose up` is not affected: the install runs inside the Linux image.

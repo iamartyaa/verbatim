@@ -151,3 +151,15 @@ None of this has run in Docker yet. It was built on a laptop with no Docker and 
 - **Screens:** documents on the left and the progress on the right with a rope between them; the selection follows the reviewer's own scroll on the review screen; a footer; a retry icon on "Try again"; a tick on a document only once all of its values are checked.
 - **Fixes from a first-time-user walk-through:** a bad Money value now gets "This type needs a number, like 5230.29." instead of "The value cannot be empty"; a selected row stops clear of the header and footer; an old version is headed "Version N, read-only"; a value added by hand is labelled "Added by hand".
 - **Fixes from a review against common UX rules:** keys no longer act behind the upload dialog; the version switch and the document tabs show keyboard focus; a failed save shows its error on its own row; a wheel inside the document text no longer scrolls the page; the "Extracted" badge and tick are neutral, because green means approved; the waiting text is readable; the key hints sit above the list; tabbing onto a row selects it; switching version no longer blanks the screen.
+
+### Added later the same evening, after the design was questioned
+
+Also not run in Docker yet. Checked with 144 unit tests (worker 26) and 12 database integration tests against a real local Postgres.
+
+- **The last extracted version keeps taking reviews** while a newer upload is queued, extracting or failed. Before, one bad upload locked the whole document. Database integration test.
+- **A database error during the save** stores "Could not save the result to the database. Press Retry." and logs the real words. Worker unit test.
+- **Reading a PDF has a 20 second limit.** Worker unit test.
+- **A stopping worker is given 75 seconds** to finish its job (`stop_grace_period`), so a restart during a real LLM call loses nothing. A Docker setting; not run.
+- **A refused claim no longer rings the bell again**, which had made a waiting version spin. Worker unit test for the return value; the loop itself was found by reading the code.
+- **Five uploads of a new version at the same instant** each get a number. Database integration test.
+

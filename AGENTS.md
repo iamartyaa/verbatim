@@ -36,8 +36,8 @@ Stop it with `docker compose down`. Add `-v` to also delete the database.
 | --- | --- |
 | `node scripts/e2e.mjs` | Everything the brief says it will test, with the fake LLM: seed, instant upload, failure and Retry, the evidence check, reviews, carry-over, a killed worker, a restart, a Redis `FLUSHALL`, a new version mid-extraction, no duplicates, the integration tests. 67 checks, about 10 minutes. |
 | `node scripts/e2e.mjs --real` | The same, then a short pass with the real model. Needs the key in `.env`. Costs a few cents. |
-| `docker compose --profile test run --rm tests` | 15 integration tests against real Postgres and Redis, on the `verbatim_test` database and Redis database 1. |
-| `pnpm install && pnpm turbo run build lint typecheck test` | 21 turbo tasks, 140 unit tests. Needs no Docker and no services. |
+| `docker compose --profile test run --rm tests` | 17 integration tests against real Postgres and Redis, on the `verbatim_test` database and Redis database 1. |
+| `pnpm install && pnpm turbo run build lint typecheck test` | 21 turbo tasks, 144 unit tests. Needs no Docker and no services. |
 
 `scripts/e2e.mjs` **wipes this project's containers and database volume** before it starts. It writes `verify-report.txt` (git-ignored) and exits 1 if any check failed. Add `--keep` to leave the stack running afterwards. It honours `API_PORT` and `WEB_PORT`.
 
@@ -48,7 +48,7 @@ The fake LLM has three switches. Set them **in `.env`**, then make the worker ag
 | To see | Do | Expect |
 | --- | --- | --- |
 | An upload never waits for the LLM | `.env`: `LLM_MODE=fake`, `FAKE_LLM_DELAY_MS=20000`. `docker compose up -d worker`, then upload (section 4) | `202` in well under a second; `status` is `queued` or `extracting`; `extracted` about 20 s later |
-| A restart loses no work | During those 20 s: `docker compose restart` | The document ends `extracted`. Never stuck on `extracting` |
+| A restart loses no work | During those 20 s: `docker compose restart` | The restart waits for the job in hand (up to 75 s), then the document is `extracted` |
 | A killed worker recovers | During those 20 s: `docker compose kill worker && docker compose up -d worker` | `extracted` again within about 100 s (the 90 s lease, plus one 10 s sweep) |
 | A Redis flush is not a disaster | `docker compose exec redis redis-cli FLUSHALL`, then `docker compose restart` | Every value and review is still there; anything unfinished finishes |
 | A failure is a state | `.env`: `LLM_MODE=fake`, `FAKE_LLM_FAIL=1`. `docker compose up -d worker`, upload | `failed` with an `error`. Empty the switch in `.env`, `docker compose up -d worker` again, `POST /documents/:id/retry`: `extracted` |
@@ -122,7 +122,7 @@ All optional. Set them in `.env` or in the shell; `docker-compose.yml` has the d
 
 **Where are the logs?** `docker compose logs -f worker` (or `api`, `migrate`, `web`). The prompt and the model's raw answer for every try are in the `extraction_attempts` table.
 
-**Can I review a value on an old version?** No. Older versions are read-only history; the API answers 409.
+**Which version can be reviewed?** The newest one that is `extracted` (`reviewable_version` in `GET /documents/:id`). While a newer upload is queued, extracting or failed, the last extracted version stays open. After that, older versions are read-only history and the API answers 409.
 
 **Which machines has this run on?** The README's Tested section says, with dates.
 

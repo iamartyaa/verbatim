@@ -186,7 +186,7 @@ sequenceDiagram
   participant A as API
   participant P as Postgres
   B->>A: POST /values/:id/review (action approve)
-  A->>P: is this value on the document's current version?
+  A->>P: is this value on the version that takes reviews?
   A->>P: INSERT one review row
   A->>B: 200, the value with its new state
   B->>A: POST /values/:id/review (action correct, value, note)
@@ -202,7 +202,9 @@ sequenceDiagram
 | Redis | not involved | not involved |
 | Screen | the card moves to "Checked", the count rolls down | the new value, with the LLM's value struck through and the note |
 
-A value's state is never stored. It is worked out from its newest review each time it is read, so it cannot drift. The four progress counts never overlap and always add up to the total. A correction with no value is 400. A review on an older version is 409: old versions are read-only history.
+A value's state is never stored. It is worked out from its newest review each time it is read, so it cannot drift. The four progress counts never overlap and always add up to the total. A correction with no value is 400.
+
+**Which version takes reviews:** the newest one that is `extracted`. That is normally the newest upload. While a newer upload is still queued, extracting or failed, the last extracted version stays open, so a slow or broken upload never stops the reviewer. Once the newer one is extracted it takes over, and a review on the older one is 409: it is read-only history from then on.
 
 Code: `POST /values/:id/review` in `apps/api/src/app.ts`, `addReview()` in `packages/db/src/queries.ts`, `reviewState()` in `packages/core/src/review.ts`.
 
@@ -222,10 +224,11 @@ sequenceDiagram
   A->>P: INSERT version 2 as queued. Version 1 is not touched
   A->>B: 202
   W->>P: claim version 2
-  W->>P: load version 1's values, each with its newest review
+  W->>P: load version 1's values (their names shape the question)
   W->>L: version 2's text
   L-->>W: values and quotes
   W->>W: check each quote against version 2's text
+  W->>P: load version 1's values again, with reviews made while the LLM worked
   W->>W: per field: is the OLD quote still in the NEW text, and is the value the same?
   W->>P: one transaction: values, a copy of each carried review, status extracted
   B->>A: GET /documents/:id
@@ -234,7 +237,7 @@ sequenceDiagram
 
 That count assumes all five values were reviewed on version 1, as in the brief's own test. An unchanged value that was never reviewed has no review to copy, so it stays pending; it is not marked as changed.
 
-The rule in step 9, in `packages/core/src/carryover.ts`:
+The rule in step 10, in `packages/core/src/carryover.ts`:
 
 - **Unchanged:** the previous quote is still found in the new text, and the new value equals the previous value. The review is copied onto the new value and marked as carried from the old one.
 - **Changed:** anything else. No review, so it is pending again. It points at the previous value, so the screen can show what version 1 said and how it was reviewed.
@@ -245,7 +248,7 @@ Why it holds up when the whole text moves: nothing is matched by position. Versi
 | | Version 1 | Version 2 |
 | --- | --- | --- |
 | Postgres | 5 values, 5 reviews, still there | 5 values, 3 copied reviews that point back at version 1's |
-| Screen | read-only through the version switch | `due_date` and `total_amount` to check, 3 under "Carried over" |
+| Screen | read-only through the version switch, once version 2 is extracted | `due_date` and `total_amount` to check, 3 under "Carried over" |
 
 Code: `carryOver()` in `packages/core/src/carryover.ts`, `loadPreviousValues()` and `finishVersion()` in `packages/db/src/pipeline.ts`.
 
@@ -315,7 +318,9 @@ sequenceDiagram
 
 A parsing or LLM problem after the claim ends the same way, with its own words: no text in the PDF ("No text found in this PDF"), no key ("No API key set. Add ANTHROPIC_API_KEY to .env, run `docker compose up -d worker`, then press Retry."), a refused or cut-off answer, an answer in the wrong shape, an HTTP error ("LLM said 401."). The attempt row is written only when the LLM was actually called.
 
-The one exception is Postgres itself failing during the save. The failure cannot be written down either, so the row stays `extracting` until its lease runs out, and flow 8 takes over.
+Postgres itself failing during the save is handled apart. The database's own words go to the worker's log, and the reviewer sees "Could not save the result to the database. Press Retry." The LLM's answer is kept on the attempt row. If Postgres is still down, not even that can be written: the row stays `extracting`, its lease runs out, and flow 8 takes over.
+
+Reading the PDF has a 20 second limit. Past it the version is `failed` with "Reading this PDF took too long", and the worker moves on to the next document.
 
 Nothing retries by itself after a failure. The SDK already tries twice more inside one call. Past that, a person decides, so a broken key cannot spend money in a loop. Retry on a version that is not `failed` is 409. Two clicks at once are safe: the `UPDATE` names `status = 'failed'`, so the second one changes nothing.
 
@@ -348,7 +353,7 @@ sequenceDiagram
   Note over W1,P: if the old worker ever wakes, its save asks for attempts = 1 and changes 0 rows
 ```
 
-The wait is at most the lease plus one sweep: about 100 seconds. The lease has to outlast one LLM call (60 seconds), or a slow call would be taken for a dead worker. A clean stop is only sometimes faster. On SIGTERM (`docker compose restart`) the worker stops taking jobs and waits for the current one, but Docker kills it after 10 seconds. A job shorter than that finishes and leaves no lease. A longer one, which includes most real LLM calls, leaves its lease, and recovery is the same as after a kill.
+The wait is at most the lease plus one sweep: about 100 seconds. The lease has to outlast one LLM call (60 seconds), or a slow call would be taken for a dead worker. A clean stop does not need any of this. On SIGTERM (`docker compose restart`, `stop`, `down`) the worker takes no new job and finishes the one it is on. Docker's default wait is 10 seconds, shorter than one LLM call, so the worker is given 75 (`stop_grace_period` in `docker-compose.yml`): enough for the 60 second call limit plus the save. The job ends, no lease is left, and the restart loses nothing. Only a real kill leaves a lease.
 
 Three crashes in a row end as `failed` with "Worker stopped 3 times while extracting", so a PDF that kills the worker every time does not loop forever.
 
@@ -454,7 +459,7 @@ sequenceDiagram
   participant A as API
   participant P as Postgres
   B->>A: POST /documents/:id/values (field, value, type, quote, note)
-  A->>P: the current version: is it extracted? what is its text?
+  A->>P: the version that takes reviews: what is its text?
   A->>A: does the value fit its type? is the quote in the text?
   A->>P: one transaction: INSERT a value with no LLM value, and a review that holds what was typed
   A->>B: 201, the value, state corrected
@@ -475,7 +480,7 @@ On the screen a value added by hand can be changed but not approved. Approving m
 
 | Request | Answer |
 | --- | --- |
-| The version is not extracted yet | 409 |
+| No version of the document is extracted yet | 409 |
 | The name already exists on this version | 409 (the unique key on version and field, so a race is safe too) |
 | The value does not fit its type | 400 |
 | A quote that is not in the document | 400 |
@@ -524,13 +529,13 @@ No. Retry's `UPDATE` requires `status = 'failed'`, so the API answers 409 "Only 
 The newest earlier version that is `extracted`. Failed ones are skipped, so version 3 compares with version 1 when version 2 failed.
 
 **Two new versions of one document are uploaded at the same instant. What happens?**
-Both read the highest number, one hits the unique key on (`document_id`, `version`) and retries once with the new highest. Two at once is tested. A third in the very same instant would get a 500 and have to be sent again.
+Each reads the highest number; all but one hit the unique key on (`document_id`, `version`), read the new highest and try again, up to five times. An integration test sends five at once and each gets its own number.
 
 **The worker's clock and Postgres's clock disagree. Does a lease break?**
 No. The lease is set and checked with Postgres's own `now()`, on both sides.
 
 **A review is sent for version 1 at the moment version 2 is created. Is it lost?**
-No. The check "is this the current version" and the insert are not one locked step, so that review can still land on version 1. It is then carried like any other, because version 2's worker loads version 1's reviews only after it has claimed and parsed. Once version 2 exists, later reviews on version 1 are 409.
+No. Version 1 keeps taking reviews until version 2 is extracted, and version 2's worker reads version 1's reviews a second time just before it saves, so a review made while the LLM was working is carried too. A review that lands in the few milliseconds between that read and the save stays on version 1, and the value shows as pending on version 2. A row lock on the document would close even that.
 
 **The model returns the same field twice. Which one is stored?**
 The first. The checks walk the expected list, not the answer, so a second copy is never looked at and no duplicate row can be made.
@@ -545,19 +550,19 @@ The worker carries on and commits to Postgres. Its "job done" message to Redis f
 "Reading PDF" for up to about 100 seconds, then "In the queue" for a moment, then "Reading PDF" again. Nothing on the screen says a worker died. That is a known limit: the screen shows the row's status, and the row does not know yet.
 
 **Version 2 is queued, extracting or failed. Can version 1 still be reviewed meanwhile?**
-No. Once version 2 exists, version 1 is read-only, and version 2 has no values until it is extracted. So a version 2 that fails, for example a scanned PDF, blocks review of that document until someone presses Retry or uploads a version 3. This is the cost of "one current version", and it is deliberate: a review made on version 1 after version 2 was extracted could never be carried.
+Yes. Reviews go to the newest *extracted* version, so version 1 stays open until version 2 is extracted. A version 2 that fails, for example a scanned PDF, blocks nothing: the screen says so and links back to version 1. What is checked there is carried over when a later version is extracted.
 
 **Two reviewers decide on the same value at once. Who wins?**
 The newer review. Reviews are append-only, so both are kept and nothing is overwritten, but there is no warning and no login. "Login and reviewer identity" is under "Cut on purpose" in the README.
 
 **Postgres restarts in the middle of an extraction. What then?**
-The save fails and the LLM's answer is lost with it. If Postgres is still down, the failure cannot be recorded either: the row stays `extracting`, its lease runs out, and it is extracted again. If Postgres is already back, the version becomes `failed` with the database's own error text as the reason, and needs a Retry. That reason is not written for a reviewer. It is a rough edge.
+The save fails. If Postgres is back in time, the version becomes `failed` with "Could not save the result to the database. Press Retry.", the database's own words go to the worker's log, and the LLM's answer is kept on the attempt row. If Postgres is still down, nothing can be written: the row stays `extracting`, its lease runs out, and it is extracted again by itself.
 
 **The same PDF is uploaded again as a new version. Is the LLM called again?**
 Yes. The file's SHA-256 is stored but not used to skip work. If the model gives the same answers, every reviewed value is carried over.
 
 **A PDF makes the parser hang. What happens?**
-Nothing bounds the parse. The worker takes one job at a time, so that slot is held. The sweeper still moves the version to `failed` after three leases run out, but no other document extracts until the worker is restarted. Known limit; a timeout around the parse is the fix.
+Reading a PDF has a 20 second limit. Past it the version is `failed` with a plain reason and the worker takes the next document. One case is not covered: a parser stuck in a tight loop that never yields cannot be interrupted by a timer. That needs the parse in its own thread, and is not done.
 
 **What would break first at 10,000 documents?**
 The PDF bytes living in Postgres, and the list screen loading every document. The README's "At 10,000 documents" section lists the changes in order.
@@ -574,6 +579,11 @@ Stated plainly, so nobody has to find out by trying.
 | Three leases run out: `failed` with the reason | Integration test |
 | Redis emptied while a version is `queued`: a worker's sweeper adds the job back | Integration test (a worker started after the flush) |
 | A new version mid-extraction: both extract, in order | Integration test and end-to-end script, one worker |
+| The last extracted version keeps taking reviews and added values while a newer upload is queued, then turns read-only | Integration test, real Postgres |
+| Five uploads of a new version at the same instant each get their own number | Integration test |
+| A database error during the save: a plain reason is stored, the real one logged, the LLM's answer kept | Worker unit test |
+| A PDF that takes too long to read: failed with a plain reason, the worker moves on | Worker unit test |
+| Reviews made while the LLM worked are carried | Worker unit test (the previous values are read twice) |
 | A killed worker, `docker compose restart`, `FLUSHALL` then restart: all recover | End-to-end script in Docker, with a 15 second lease and an 8 second job so it runs quickly |
 | No (`version_id`, `field`) pair twice, nothing left `queued` or `extracting` | End-to-end script, by SQL |
 | Invoice version 2: exactly `due_date` and `total_amount` pending, three carried | Unit test on the real fixture text, integration test, end-to-end script |
@@ -584,6 +594,7 @@ Stated plainly, so nobody has to find out by trying.
 Read from the code, with no test that runs it:
 
 - The default timings. Tests use short leases, so "about 100 seconds" at 90 and 10 is arithmetic, not a measurement.
+- The 75 second stop grace period. It is a Docker setting; no test restarts a worker in the middle of a long real call.
 - Stopping the real Redis container, uploading, and starting it again.
 - `FLUSHALL` while a worker is running and not restarted, including in the middle of an extraction.
 - A second worker container. Concurrency is tested with calls in one process.

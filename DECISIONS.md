@@ -376,3 +376,16 @@ Each entry has the same shape: the question, the choice, what it gives, what it 
 - A `source` column on values. Cleaner to read, but a migration hours before the deadline, for something the reason text already says.
 - Storing what the reviewer typed as the LLM's value. It would make the log lie about what the model said.
 
+### D8. Which version can be reviewed?
+
+**Chosen:** The newest version that is `extracted`. Normally that is the newest upload. While a newer upload is queued, extracting or failed, the last extracted version stays open for reviews and added values. Once the newer one is extracted, it takes over and older versions are read-only.
+
+- **Gives:** A slow or broken upload never stops the reviewer. A scanned PDF uploaded by mistake as version 2 used to lock version 1 until someone pressed Retry or uploaded a version 3.
+- **Costs:** Reviews can land on version 1 while version 2 is being extracted. The worker therefore reads version 1's reviews a second time just before it saves, so they are carried. A review in the few milliseconds after that read stays on version 1 and shows as pending on version 2.
+- **Why:** The first rule was "only the newest upload", which is simpler to state and was wrong in exactly the case a reviewer hits: the new file fails. It was found by having the design questioned before submission.
+
+**Not chosen:**
+
+- Only the newest upload. Simple, and it blocks all review of a document on one bad file.
+- Any version at any time. Reviews on old versions could never be carried forward, and the screen would have two places that both look current.
+

@@ -130,10 +130,12 @@ All JSON. Errors are `{ "error": "plain words" }`.
 | `GET /documents` | Every document with current version, status, error and progress. Not in the brief; the list screen needs it. |
 | `GET /documents/:id` | Current version, status, error, values once extracted, progress, and the list of versions. `?version=n` returns that version instead, with its own text, values and reviews. |
 | `GET /documents/:id/progress` | `{ total, pending, approved, corrected, carried_over }`. The four counts never overlap and add up to `total`. |
-| `POST /values/:id/review` | `{ "action": "approve" }` or `{ "action": "correct", "value": "…", "note": "…" }`. 400 if `correct` has no value. 409 if the value is not on the document's current version: older versions are read-only history. |
-| `POST /documents/:id/values` | A value the model missed, typed in by a reviewer: `{ "field", "value", "type"?, "evidence"?, "note"? }`. Current version only, and only once it is extracted (409). The name becomes snake_case and must be new on this version (409). The value must fit its type (400). A quote, when given, must be in this version's text, by the same rule as the model's quotes (400). 201 with the value. Not in the brief. |
+| `POST /values/:id/review` | `{ "action": "approve" }` or `{ "action": "correct", "value": "…", "note": "…" }`. 400 if `correct` has no value. 409 if the value is not on the document's reviewable version: the newest one that is `extracted`. While a newer upload is queued, extracting or failed, the last extracted version stays reviewable; once the newer one is extracted, older versions are read-only history. |
+| `POST /documents/:id/values` | A value the model missed, typed in by a reviewer: `{ "field", "value", "type"?, "evidence"?, "note"? }`. It goes on the reviewable version (the newest extracted one); 409 when nothing is extracted yet. The name becomes snake_case and must be new on this version (409). The value must fit its type (400). A quote, when given, must be in this version's text, by the same rule as the model's quotes (400). 201 with the value. Not in the brief. |
 | `POST /documents/:id/retry` | Current version `failed` → `queued`, `attempts` 0, error cleared. 409 otherwise. Not in the brief; "retryable" needs it. |
 | `GET /documents/:id/versions/:n/file` | The original PDF, `application/pdf`, inline. For the Original PDF tab. |
+
+`GET /documents/:id` also returns `current_version` (the newest upload) and `reviewable_version` (the newest extracted one, or null).
 
 A value in a response carries: `id`, `field`, `field_type`, `value`, `effective_value`, `evidence`, `evidence_start`, `evidence_end`, `gap_reason`, `change`, `state`, `review` (newest, or null), and `previous` (`{ version, value, evidence, review }`) when it has a previous value.
 
