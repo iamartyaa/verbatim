@@ -137,6 +137,6 @@ What this check does not cover:
 
 Small problems found, none of them blocking:
 
-- **The headline count is wrong while it rolls.** For about three to four seconds after a page opens, the big number shows a value on its way up, for example "3 values to check" beside "6 pending" on the market report. It then settles on the right number. The brief asks that a reviewer understand the page within five seconds.
+- **The headline count rolls up from 0.** When a page opens, the big number passes through smaller values before it lands, for example "3 values to check" beside "6 pending" on the market report. Timed in a visible tab, it settles in about 0.8 seconds, on a full page load and on a move inside the app. A first look had put it at three to four seconds, but those screenshots came from a browser pane that was off screen, where the animation pauses. It is well inside the brief's five seconds, so the screen is left as it is.
 - **The upload dialog shows a green tick on any file,** a text file included, until the server refuses it. After that refusal, the error stays when a PDF is chosen, until Try again is pressed.
 - **The version switch does not say which version is selected** to a screen reader: the buttons have no `aria-pressed` or `aria-current`.
