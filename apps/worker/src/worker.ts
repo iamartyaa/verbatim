@@ -85,12 +85,19 @@ export function startWorker({
   const worker = new Worker<ExtractJob>(
     EXTRACT_QUEUE,
     async (job) => {
+      // True unless the claim was refused. A throw (Postgres down) counts as claimed:
+      // something may have changed, so look again.
+      let claimed = true;
       try {
-        await processVersion(job.data.versionId, deps);
+        claimed = await processVersion(job.data.versionId, deps);
       } finally {
         // Ring at once so the next queued version of this document does not wait for the
         // timer. Not awaited: this job is done and should leave the active list.
-        void ring();
+        // But not after a refused claim. That version is still queued, so ringing would add
+        // its job straight back, this worker would take it and be refused again, round and
+        // round, for as long as an older version holds a lease (up to 90 seconds after a
+        // crash). The timer rings for it every few seconds instead.
+        if (claimed) void ring();
       }
     },
     // No attempts or backoff on the jobs (extractJobOptions sets none), so BullMQ never

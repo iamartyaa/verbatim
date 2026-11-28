@@ -105,7 +105,8 @@ describe("processVersion", () => {
 
   it("not claimed: does nothing at all", async () => {
     const deps = makeDeps({ claimVersion: vi.fn(async () => null) });
-    await processVersion("v-1", deps);
+    // False tells the worker not to ring again for a version it could not claim.
+    await expect(processVersion("v-1", deps)).resolves.toBe(false);
     expect(deps.parsePdf).not.toHaveBeenCalled();
     expect(deps.finishVersion).not.toHaveBeenCalled();
     expect(deps.failVersion).not.toHaveBeenCalled();
@@ -165,7 +166,7 @@ describe("processVersion", () => {
   it("fenced out: a false from finish is logged, not thrown, and not turned into a failure", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const deps = makeDeps({ finishVersion: vi.fn(async () => false) });
-    await expect(processVersion("v-1", deps)).resolves.toBeUndefined();
+    await expect(processVersion("v-1", deps)).resolves.toBe(true);
     expect(deps.failVersion).not.toHaveBeenCalled();
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("taken over"));
     warn.mockRestore();
@@ -177,7 +178,7 @@ describe("processVersion", () => {
       getLlm: () => null,
       failVersion: vi.fn(async () => false),
     });
-    await expect(processVersion("v-1", deps)).resolves.toBeUndefined();
+    await expect(processVersion("v-1", deps)).resolves.toBe(true);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("taken over"));
     warn.mockRestore();
   });

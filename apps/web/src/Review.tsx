@@ -54,6 +54,7 @@ import {
   valueProblem,
 } from "./logic.ts";
 import {
+  ChoiceRow,
   DocGlyph,
   EASE_LOMI,
   Kbd,
@@ -427,7 +428,15 @@ function Values({
       const k = e.key.toLowerCase();
       if (k === "j") select(ordered[Math.min(i + 1, ordered.length - 1)]);
       else if (k === "k") select(ordered[Math.max(i - 1, 0)]);
-      else if (k === "a" && selected && canAct(selected)) approve(selected);
+      // Not for a value added by hand: approving means "the LLM's value is right", and there
+      // is none, so it would blank out what the reviewer typed.
+      else if (
+        k === "a" &&
+        selected &&
+        canAct(selected) &&
+        !addedByHand(selected)
+      )
+        approve(selected);
       else if (k === "c" && selected && canAct(selected))
         setCorrecting(selected.id);
       else return;
@@ -722,24 +731,17 @@ function AddValue({
         <p className="-mt-1 px-1 text-[13px] text-muted-foreground">
           Saved in lower case with underscores: "Pet rule" becomes pet_rule.
         </p>
-        <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_9rem]">
-          <Input name="value" label="Value" required />
-          {/* A native select: five options, no library, and the phone shows its own picker. */}
-          <label className="flex flex-col gap-1.5">
-            <span className="px-1 text-sm font-medium">Type</span>
-            <select
-              value={type}
-              onChange={(e) => setType(e.currentTarget.value as FieldType)}
-              className="h-11 rounded-[6px] border border-border bg-transparent px-3 text-base"
-            >
-              {VALUE_TYPES.map(([key, word]) => (
-                <option key={key} value={key}>
-                  {word}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
+        <Input name="value" label="Value" required />
+        {/* Five choices, all in view: the same picker as the upload dialog, not a dropdown. */}
+        <ChoiceRow
+          legend="Type"
+          name="value-type"
+          options={VALUE_TYPES.map(([key, word]) => [key, word] as const)}
+          value={type}
+          onChange={setType}
+          className="grid-cols-3 sm:grid-cols-5"
+          legendClassName="px-1 text-sm font-medium"
+        />
         <p className="-mt-1 px-1 text-[13px] text-muted-foreground">{hint}</p>
         <Input
           name="evidence"
@@ -917,34 +919,38 @@ function ValueRow(props: {
         )}
         {canAct && !correcting && (
           <div className="mt-4 flex flex-wrap gap-2">
-            <Button
-              // The selected row holds the screen's one filled button; every other row is outlined.
-              variant={selected ? "primary" : "secondary"}
-              size="sm"
-              disabled={props.busy}
-              aria-keyshortcuts={selected ? "A" : undefined}
-              // Approve moves the selection to the next pending value. Without this the
-              // click would bubble to the row and select the approved one again.
-              onClick={(e) => {
-                e.stopPropagation();
-                props.onApprove();
-              }}
-            >
-              {gap ? "Approve missing" : "Approve"}
-              {/* Hidden from the button's name, or a screen reader says "Approve A". */}
-              {selected && (
-                <span aria-hidden="true">
-                  <Kbd>A</Kbd>
-                </span>
-              )}
-            </Button>
+            {/* No Approve on a value added by hand: there is no LLM value to approve, and an
+                approval would blank out what the reviewer typed. It can only be changed. */}
+            {!addedByHand(v) && (
+              <Button
+                // The selected row holds the screen's one filled button; every other row is outlined.
+                variant={selected ? "primary" : "secondary"}
+                size="sm"
+                disabled={props.busy}
+                aria-keyshortcuts={selected ? "A" : undefined}
+                // Approve moves the selection to the next pending value. Without this the
+                // click would bubble to the row and select the approved one again.
+                onClick={(e) => {
+                  e.stopPropagation();
+                  props.onApprove();
+                }}
+              >
+                {gap ? "Approve missing" : "Approve"}
+                {/* Hidden from the button's name, or a screen reader says "Approve A". */}
+                {selected && (
+                  <span aria-hidden="true">
+                    <Kbd>A</Kbd>
+                  </span>
+                )}
+              </Button>
+            )}
             <Button
               variant="secondary"
               size="sm"
               aria-keyshortcuts={selected ? "C" : undefined}
               onClick={props.onCorrect}
             >
-              {gap ? "Set value" : "Correct"}
+              {addedByHand(v) ? "Change value" : gap ? "Set value" : "Correct"}
               {selected && (
                 <span aria-hidden="true">
                   <Kbd>C</Kbd>

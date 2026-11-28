@@ -367,3 +367,71 @@ export function NeedHeadline({
     </Tag>
   );
 }
+
+/**
+ * A row of choices where one is picked. Real radio buttons, so arrow keys and screen readers
+ * work, drawn as chips with a tint that slides to the chosen one. Used wherever the app would
+ * otherwise need a dropdown: with five or fewer options, showing them all is one click, not two.
+ */
+export function ChoiceRow<T extends string>({
+  legend,
+  name,
+  options,
+  value,
+  onChange,
+  className,
+  legendClassName = "font-mono text-xs text-muted-foreground",
+}: {
+  legend: string;
+  /** The radio group's name. Also keeps this row's sliding tint apart from any other row's. */
+  name: string;
+  options: readonly (readonly [T, string])[];
+  value: T;
+  onChange: (value: T) => void;
+  /** The grid columns, for example "grid-cols-2 sm:grid-cols-4". */
+  className?: string;
+  legendClassName?: string;
+}) {
+  return (
+    <fieldset>
+      <legend className={cn("mb-2", legendClassName)}>{legend}</legend>
+      <div
+        className={cn(
+          "grid gap-1 rounded-[8px] border border-border bg-muted/60 p-1",
+          className,
+        )}
+      >
+        {options.map(([key, label]) => (
+          <label
+            key={key}
+            className="relative cursor-pointer rounded-[6px] px-1 py-2 text-center text-[13px] font-semibold whitespace-nowrap sm:text-sm has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-brand"
+          >
+            <input
+              type="radio"
+              name={name}
+              value={key}
+              checked={value === key}
+              onChange={() => onChange(key)}
+              className="sr-only"
+            />
+            {value === key && (
+              <motion.span
+                layoutId={`choice-${name}`}
+                className="absolute inset-0 rounded-[6px] bg-brand-soft"
+                transition={{ duration: 0.25, ease: EASE_LOMI }}
+              />
+            )}
+            <span
+              className={cn(
+                "relative transition-colors duration-150",
+                value === key ? "text-brand-ink" : "text-muted-foreground",
+              )}
+            >
+              {label}
+            </span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}

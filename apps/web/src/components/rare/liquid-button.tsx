@@ -165,11 +165,14 @@ export default function LiquidButton({
             </span>
           </div>
 
-          {/* Curated Snappy Liquid Droplets */}
+          {/* Curated Snappy Liquid Droplets.
+              Changed from upstream: the delays were up to 0.85 s and a drop spent its first 0.6 s
+              hidden behind the button, so a quick hover showed nothing. Now the first drop is
+              below the edge about a quarter of a second after the pointer arrives. */}
           <LiquidDrop
             left="16%"
             size="w-3.5 h-3.5 md:w-4 md:h-4"
-            delay={0.05}
+            delay={0}
             duration={1.25}
             mouseX={springX}
             backgroundColor={backgroundColor}
@@ -178,7 +181,7 @@ export default function LiquidButton({
           <LiquidDrop
             left="35%"
             size="w-4.5 h-4.5 md:w-5 md:h-5"
-            delay={0.45}
+            delay={0.14}
             duration={1.4}
             mouseX={springX}
             backgroundColor={backgroundColor}
@@ -187,7 +190,7 @@ export default function LiquidButton({
           <LiquidDrop
             left="65%"
             size="w-3 h-3 md:w-3.5 md:h-3.5"
-            delay={0.85}
+            delay={0.28}
             duration={1.15}
             mouseX={springX}
             backgroundColor={backgroundColor}
@@ -196,7 +199,7 @@ export default function LiquidButton({
           <LiquidDrop
             left="84%"
             size="w-4 h-4 md:w-4.5 md:h-4.5"
-            delay={0.2}
+            delay={0.07}
             duration={1.35}
             mouseX={springX}
             backgroundColor={backgroundColor}
@@ -273,7 +276,7 @@ function LiquidDrop({
             duration,
             repeat: Infinity,
             ease: ['easeOut', 'easeInOut', 'easeIn', 'easeIn', 'easeIn'],
-            times: [0, 0.22, 0.48, 0.6, 0.82, 1],
+            times: [0, 0.08, 0.22, 0.42, 0.8, 1],
             delay,
           },
         },
@@ -320,8 +323,8 @@ function CursorFollowerDrop({
             duration: 1.25,
             repeat: Infinity,
             ease: ['easeOut', 'easeInOut', 'easeIn', 'easeIn', 'easeIn'],
-            times: [0, 0.22, 0.48, 0.6, 0.82, 1],
-            delay: 0.1,
+            times: [0, 0.08, 0.22, 0.42, 0.8, 1],
+            delay: 0,
           },
         },
       }}

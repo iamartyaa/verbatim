@@ -11,7 +11,7 @@ import { UPLOAD_TYPES, uploadDocument } from "./api.ts";
 import { DocumentList } from "./DocumentList.tsx";
 import { pdfProblem } from "./logic.ts";
 import { Review } from "./Review.tsx";
-import { DocGlyph, EASE_LOMI } from "./ui.tsx";
+import { ChoiceRow, DocGlyph, EASE_LOMI } from "./ui.tsx";
 
 // The Upload button and the upload card share this id, so Motion draws one as growing out of the other.
 const MORPH = "upload-morph";
@@ -297,52 +297,25 @@ function UploadDialog({ onDone }: { onDone: () => void }) {
           </label>
 
           {/* Three choices are shown at once instead of hidden in a menu: one click, nothing to open. */}
-          <fieldset>
-            <legend className="mb-2 font-mono text-xs text-muted-foreground">
-              Document type
-            </legend>
-            <div className="grid grid-cols-2 gap-1 rounded-[8px] border border-border bg-muted/60 p-1 sm:grid-cols-4">
-              {UPLOAD_TYPES.map(([key, label]) => (
-                <label
-                  key={key}
-                  className="relative cursor-pointer rounded-[6px] px-1 py-2 text-center text-[13px] font-semibold whitespace-nowrap sm:text-sm has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-brand"
-                >
-                  <input
-                    type="radio"
-                    name="type"
-                    value={key}
-                    checked={type === key}
-                    onChange={() => {
-                      setType(key);
-                      upload.reset();
-                    }}
-                    className="sr-only"
-                  />
-                  {type === key && (
-                    <motion.span
-                      layoutId="upload-type"
-                      className="absolute inset-0 rounded-[6px] bg-brand-soft"
-                      transition={{ duration: 0.25, ease: EASE_LOMI }}
-                    />
-                  )}
-                  <span
-                    className={cn(
-                      "relative transition-colors duration-150",
-                      type === key ? "text-brand-ink" : "text-muted-foreground",
-                    )}
-                  >
-                    {label}
-                  </span>
-                </label>
-              ))}
-            </div>
+          <div>
+            <ChoiceRow
+              legend="Document type"
+              name="type"
+              options={UPLOAD_TYPES}
+              value={type}
+              onChange={(key) => {
+                setType(key);
+                upload.reset();
+              }}
+              className="grid-cols-2 sm:grid-cols-4"
+            />
             {/* Always one line tall, so picking a type never moves the Upload button. */}
             <p className="mt-2 text-[13px] text-muted-foreground">
               {type === "other"
                 ? "No fixed list. The model finds the key values in this PDF."
                 : "The model reads the values this type always has."}
             </p>
-          </fieldset>
+          </div>
 
           <div className="flex flex-col gap-2">
             <StatefulButton

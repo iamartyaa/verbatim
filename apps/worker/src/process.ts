@@ -32,8 +32,10 @@ export type Deps = {
 };
 
 export const NO_TEXT = "No text found in this PDF";
+// The worker reads the key from its own environment, so a new key in .env needs the
+// container made again before Retry can work. The message has to say so.
 export const NO_KEY =
-  "No API key set. Add ANTHROPIC_API_KEY to .env and press Retry.";
+  "No API key set. Add ANTHROPIC_API_KEY to .env, run `docker compose up -d worker`, then press Retry.";
 
 /** unpdf on the stored bytes, all pages joined into one string (DECISIONS.md C7). */
 export async function parsePdf(bytes: Buffer): Promise<string> {
@@ -109,15 +111,24 @@ export const BAD_SHAPE = "The model's answer did not match the expected shape.";
 /**
  * One extraction try for one version. Never throws for a known outcome: every error after
  * the claim lands in Postgres as `failed` with a reason. docs/spec.md sections 5 and 7.
+ *
+ * Returns whether this call claimed the version. False means the job was only a hint that
+ * did not apply: the version is not `queued`, or an earlier version is still in flight.
+ * The caller uses it to decide whether to ring again (see worker.ts).
  */
 export async function processVersion(
   versionId: string,
   deps: Deps,
-): Promise<void> {
+): Promise<boolean> {
   const claim = await deps.claimVersion(versionId, deps.leaseSeconds);
   // Not queued, or an earlier version is still in flight: someone else's job. Drop it.
-  if (!claim) return;
+  if (!claim) return false;
+  await extract(claim, deps);
+  return true;
+}
 
+/** Everything after a successful claim: parse, ask, check, carry over, save. */
+async function extract(claim: Claim, deps: Deps): Promise<void> {
   let parsedText: string | null = null;
   let attempt: AttemptLog | undefined;
   try {
