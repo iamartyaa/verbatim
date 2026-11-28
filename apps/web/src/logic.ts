@@ -26,22 +26,6 @@ export function sortByNeed(docs: DocumentSummary[]): DocumentSummary[] {
   return [...docs].sort((a, b) => needRank(a) - needRank(b));
 }
 
-function valuesWord(n: number): string {
-  return n === 1 ? "1 value needs you" : `${n} values need you`;
-}
-
-/** The list screen's one display sentence. */
-export function listHeadline(pending: number): string {
-  return pending === 0 ? "Nothing needs you" : valuesWord(pending);
-}
-
-/** The review screen's one display sentence. Ends on "All N reviewed" (peak-end rule). */
-export function reviewHeadline(progress: Progress): string {
-  return progress.pending === 0
-    ? `All ${progress.total} reviewed`
-    : valuesWord(progress.pending);
-}
-
 export type Groups = {
   needsYou: ValueDto[];
   carriedOver: ValueDto[];
@@ -129,25 +113,4 @@ export function approveLocally(
         : v,
   );
   return { ...detail, values, progress: progressOf(values) };
-}
-
-/** Meter cells, done first then pending, so the bar fills from the left. */
-export type Cell = "done" | "pending" | "gap";
-
-export function cellsFromValues(values: ValueDto[]): Cell[] {
-  const done = values.filter((v) => v.state !== "pending").length;
-  const pending = values.filter((v) => v.state === "pending");
-  return [
-    ...Array<Cell>(done).fill("done"),
-    ...pending.filter((v) => v.value !== null).map((): Cell => "pending"),
-    ...pending.filter((v) => v.value === null).map((): Cell => "gap"),
-  ];
-}
-
-export function cellsFromProgress(p: Progress): Cell[] {
-  // The list only has counts, so it cannot tell gaps apart; they show as pending.
-  return [
-    ...Array<Cell>(p.total - p.pending).fill("done"),
-    ...Array<Cell>(p.pending).fill("pending"),
-  ];
 }

@@ -7,11 +7,8 @@ import type {
 import { describe, expect, it } from "vitest";
 import {
   approveLocally,
-  cellsFromValues,
   groupValues,
-  listHeadline,
   orderedValues,
-  reviewHeadline,
   shouldPoll,
   sortByNeed,
   splitAtEvidence,
@@ -93,23 +90,6 @@ describe("sortByNeed", () => {
   });
 });
 
-describe("headlines", () => {
-  it("counts pending values on the list", () => {
-    expect(listHeadline(0)).toBe("Nothing needs you");
-    expect(listHeadline(1)).toBe("1 value needs you");
-    expect(listHeadline(8)).toBe("8 values need you");
-  });
-  it("ends on all reviewed on the review screen", () => {
-    expect(reviewHeadline({ ...zero, total: 5 })).toBe("All 5 reviewed");
-    expect(reviewHeadline({ ...zero, total: 5, pending: 1 })).toBe(
-      "1 value needs you",
-    );
-    expect(reviewHeadline({ ...zero, total: 5, pending: 2 })).toBe(
-      "2 values need you",
-    );
-  });
-});
-
 describe("groupValues", () => {
   it("splits by state and keeps field order", () => {
     const values = [
@@ -169,16 +149,5 @@ describe("approveLocally", () => {
       pending: 1,
       approved: 1,
     });
-  });
-});
-
-describe("cellsFromValues", () => {
-  it("draws done first, then pending, then gaps", () => {
-    const cells = cellsFromValues([
-      value("a", "pending", null),
-      value("b", "pending"),
-      value("c", "approved"),
-    ]);
-    expect(cells).toEqual(["done", "pending", "gap"]);
   });
 });

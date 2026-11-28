@@ -83,10 +83,10 @@ A Turborepo on pnpm workspaces. `build`, `test`, `lint` and `typecheck` run thro
 ```
 apps/api        Fastify routes. Thin: validate, call the database, answer.
 apps/worker     Queue consumer, the sweeper, the extraction steps.
-apps/web        The review screen.
+apps/web        The two screens. src/styles.css is the whole theme; src/components and
+                src/lib hold the copied beUI and Rare UI component source.
 packages/core   Pure logic, no I/O: evidence check, carry-over rule, shared types.
 packages/db     Prisma schema, migrations, client, seed, and the raw SQL.
-design/         Design tokens and the one stylesheet the web app uses.
 fixtures/       The brief's sample files, unchanged.
 ```
 
@@ -166,3 +166,10 @@ On Windows, clone into a short path such as `C:\code\verbatim`. Prisma's install
 ## How this was built
 
 With a coding agent, one session per build block, design agreed before any code. The session logs are linked in the submission.
+
+## Credits
+
+- Animated components (the sliding tab pill, the liquid button, the ring spinner, the scatter wordmark) are from [Rare UI](https://rareui.in), now published as [ShitUI](https://shitui.in), by Swapnil Kalambe. Source in `apps/web/src/components/rare`.
+- Every other component (buttons, cards, badges, inputs, select, tabs, alert, number ticker, text reveal, confetti) is from [beUI](https://beui.dev), MIT. Source in `apps/web/src/components/motion` and `apps/web/src/lib`.
+- Both are copy-in libraries: the source lives in this repo, with small edits for the theme's colours and corner sizes and for strict index checks.
+- Fonts, ink, the blue and the easing curve were measured on lomilabs.ai. The screen copy was rewritten with Gemini.

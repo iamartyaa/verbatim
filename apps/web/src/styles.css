@@ -1,0 +1,223 @@
+@import "tailwindcss";
+
+/* The app is light only. The copied components carry dark: classes; this ties them to a
+   .dark class that nothing sets, so a dark system setting cannot half-switch the page. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+ * The whole theme, in one file. Light only: a reviewer reads dark ink on a white page.
+ *
+ * Where the values come from
+ * - Fonts, ink, the blue and the easing curve were measured on lomilabs.ai.
+ * - Every other colour is worked out from that blue, so the set reads as one family.
+ *
+ * The colour rule (OKLCH: lightness, chroma, hue)
+ * - The Lomi blue is oklch(0.62 0.137 252). Its hue, 252, is the anchor.
+ * - The four meanings sit 90 degrees apart on the wheel (a square scheme), at one
+ *   lightness and one chroma, so no state shouts louder than another:
+ *     252 blue   = the brand, the thing to press, the quote being shown
+ *      72 amber  = needs you (the direct opposite of blue, so it is what the eye finds first)
+ *     162 green  = approved
+ *     342 rose   = failed
+ * - Two neighbours of the blue cover the two "nobody had to act" states:
+ *     292 violet = carried over from an older version
+ *     212 cyan   = corrected by a person
+ * - Greys carry a trace of the blue (chroma 0.004 to 0.012) so they sit with it.
+ * - Weight follows 60/30/10: mostly the light ground, then ink, then colour in small doses.
+ */
+:root {
+  color-scheme: light;
+
+  --ink: #171717;
+  --brand: oklch(0.62 0.137 252);
+  --brand-ink: oklch(0.47 0.13 252);
+  --brand-soft: oklch(0.955 0.03 252);
+
+  --need: oklch(0.74 0.15 72);
+  --need-ink: oklch(0.48 0.11 62);
+  --need-soft: oklch(0.965 0.045 82);
+
+  --done: oklch(0.66 0.137 162);
+  --done-ink: oklch(0.43 0.1 162);
+  --done-soft: oklch(0.96 0.04 162);
+
+  --fail: oklch(0.62 0.17 12);
+  --fail-ink: oklch(0.47 0.15 12);
+  --fail-soft: oklch(0.96 0.03 12);
+
+  --carry: oklch(0.62 0.137 292);
+  --carry-ink: oklch(0.45 0.13 292);
+  --carry-soft: oklch(0.96 0.03 292);
+
+  --fixed: oklch(0.66 0.11 212);
+  --fixed-ink: oklch(0.44 0.09 212);
+  --fixed-soft: oklch(0.96 0.03 212);
+
+  /* The names the beUI components read. */
+  --background: oklch(0.985 0.004 252);
+  --foreground: var(--ink);
+  --card: oklch(0.998 0.002 252);
+  --card-foreground: var(--ink);
+  --muted: oklch(0.962 0.007 252);
+  --muted-foreground: oklch(0.5 0.012 252);
+  --primary: var(--ink);
+  --primary-foreground: oklch(0.985 0.004 252);
+  --border: oklch(0.915 0.008 252);
+  --border-strong: oklch(0.2 0.01 252 / 0.14);
+  --ring: var(--brand);
+  --destructive: var(--fail);
+  --success: var(--done);
+  --warning: var(--need);
+}
+
+@theme inline {
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, monospace;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-ring: var(--ring);
+  --color-destructive: var(--destructive);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+
+  --color-ink: var(--ink);
+  --color-brand: var(--brand);
+  --color-brand-ink: var(--brand-ink);
+  --color-brand-soft: var(--brand-soft);
+  --color-need: var(--need);
+  --color-need-ink: var(--need-ink);
+  --color-need-soft: var(--need-soft);
+  --color-done: var(--done);
+  --color-done-ink: var(--done-ink);
+  --color-done-soft: var(--done-soft);
+  --color-fail: var(--fail);
+  --color-fail-ink: var(--fail-ink);
+  --color-fail-soft: var(--fail-soft);
+  --color-carry: var(--carry);
+  --color-carry-ink: var(--carry-ink);
+  --color-carry-soft: var(--carry-soft);
+  --color-fixed: var(--fixed);
+  --color-fixed-ink: var(--fixed-ink);
+  --color-fixed-soft: var(--fixed-soft);
+
+  /* Lomi's curve, measured on their site. Their hover and press changes take 150ms on it. */
+  --ease-lomi: cubic-bezier(0.22, 1, 0.36, 1);
+  /* The curves the beUI components ask for by name. */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+
+  --animate-shimmer: shimmer 2.5s linear infinite;
+  --animate-scan: scan 2.2s var(--ease-in-out) infinite;
+  --animate-mark: mark 520ms var(--ease-lomi) both;
+}
+
+@keyframes shimmer {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+
+/* The reading bar that travels down a page while it is being extracted. */
+@keyframes scan {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(var(--scan-travel, 40px));
+  }
+}
+
+/* The highlighter stroke: the colour is drawn across the quote from left to right. */
+@keyframes mark {
+  from {
+    background-size: 0% 100%;
+  }
+  to {
+    background-size: 100% 100%;
+  }
+}
+
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+  body {
+    /* A faint wash of the brand blue behind the top of the page; the rest stays clear. */
+    background:
+      radial-gradient(
+        60rem 28rem at 12% -8rem,
+        var(--brand-soft),
+        transparent 70%
+      ),
+      var(--background);
+    background-repeat: no-repeat;
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    font-feature-settings: "ss01", "cv11";
+    -webkit-font-smoothing: antialiased;
+  }
+  ::selection {
+    background: var(--brand-soft);
+  }
+  /* One visible focus ring everywhere, in the brand blue. */
+  :focus-visible {
+    outline: 2px solid var(--brand);
+    outline-offset: 2px;
+  }
+  button {
+    cursor: pointer;
+  }
+}
+
+/* People who ask for less motion get the end state at once. Unlayered, so it beats the utilities.
+   The motion library handles its own animations through MotionConfig in main.tsx. */
+@media (prefers-reduced-motion: reduce) {
+  .animate-scan,
+  .animate-shimmer,
+  .quote-mark {
+    animation: none;
+  }
+}
+
+@utility scrollbar-hide {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* A fine dot grid, laid over a tinted block. */
+@utility dot-grid {
+  background-image: radial-gradient(
+    oklch(0.2 0.01 252 / 0.1) 1px,
+    transparent 1px
+  );
+  background-size: 12px 12px;
+}
+
+/* The quote in the document text. */
+@utility quote-mark {
+  background-color: transparent;
+  background-image: linear-gradient(var(--brand-soft), var(--brand-soft));
+  background-repeat: no-repeat;
+  background-position: left center;
+  border-radius: 3px;
+  box-shadow: 0 1.5px 0 0 var(--brand);
+  color: var(--brand-ink);
+  padding: 1px 0;
+  animation: var(--animate-mark);
+}

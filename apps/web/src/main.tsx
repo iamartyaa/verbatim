@@ -1,9 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MotionConfig } from "motion/react";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-// The design system's two files, used as they are. New styles go into verbatim.css, not here.
-import "../../../design/tokens.css";
-import "../../../design/verbatim.css";
+import "./styles.css";
 import { BrowserRouter } from "react-router";
 import { App } from "./App.tsx";
 
@@ -16,9 +15,12 @@ const queryClient = new QueryClient();
 createRoot(root).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
-      <BrowserRouter>
-        <App />
-      </BrowserRouter>
+      {/* "user": people who ask their system for less motion get no movement, only fades. */}
+      <MotionConfig reducedMotion="user">
+        <BrowserRouter>
+          <App />
+        </BrowserRouter>
+      </MotionConfig>
     </QueryClientProvider>
   </StrictMode>,
 );

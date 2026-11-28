@@ -59,6 +59,8 @@ Each entry has the same shape: the question, the choice, what it gives, what it 
 - Retry by itself with a growing wait, then fail. The wait time must be stored in Postgres too, or a flush loses it. More states to test in one day.
 - Use BullMQ attempts and backoff. The retry count lives in Redis, so it can disagree with the status in Postgres.
 
+**Known edge:** Retry sets the attempt counter back to 0. A worker that stalled on the old run before the Retry, and wakes up after it, could match the new run's attempt number and finish it. The result is still one correct extraction of the same bytes, never a duplicate, so it is left as is. The fix would be a run id that never resets.
+
 ### A5. A new version arrives while the last one is still extracting. What then?
 
 **Chosen:** Accept it and extract the versions in order.
@@ -337,12 +339,13 @@ Each entry has the same shape: the question, the choice, what it gives, what it 
 
 ### D5. How should the screen look?
 
-**Chosen:** The Verbatim design system, measured from lomilabs.ai.
+**Chosen:** Lomi's own look (fonts, ink, blue, easing curve, measured on lomilabs.ai) on a light ground, built from beUI components, with Rare UI for the animated ones.
 
-- **Gives:** The fonts, greys, single blue and square buttons were measured from lomilabs.ai. One stylesheet is shared by the design drawings and the app, so they cannot drift apart.
-- **Costs:** About one more hour in the screen block, for the care it needs.
-- **Why:** The tool should look like it belongs to the team that will use it. The system follows two sets of rules: restraint in the visual design, and the Laws of UX for behaviour. Example: only the values that need the reviewer carry colour, so the eye lands on them first.
+- **Gives:** A screen that feels like it belongs to the team that will use it, and that moves: the count rolls, the progress bar grows, a page is read while extraction runs, a card glides to its new group. Both libraries are copy-in, so their source is in the repo and can be read line by line.
+- **Costs:** Tailwind CSS and Motion as new dependencies, and about 35 copied files to own. A first, quieter version of the screens was thrown away.
+- **Why:** The first version was correct and flat; a reviewer who checks values all day deserves a screen that shows progress. Colour follows one rule, written at the top of `apps/web/src/styles.css`: the blue is the anchor, the four meanings (brand, to check, approved, failed) sit 90 degrees apart on the colour wheel at one lightness, and two neighbours of the blue cover carried over and corrected. Example: amber is the direct opposite of the blue, so the values to check are what the eye finds first.
 
 **Not chosen:**
 
-- A default Tailwind look. It looks like every other take-home.
+- Hand-written CSS with no library. That was the first version. It was accurate and looked plain.
+- A stock component kit with its default theme. It looks like every other take-home.

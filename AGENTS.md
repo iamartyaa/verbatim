@@ -39,5 +39,5 @@ Tests that need Postgres and Redis run against the compose services, on the `ver
 ## Outside the repo
 
 - Requirement checklist: `claude.ai/artifact/UqUYNAtqFW7Tmu2ct2T2rF`
-- Design system (tokens, components, both screens): `claude.ai/artifact/1AJFMuETPZLJ8CUuUT3uUo`
+- Design: `.impeccable.md` for the direction, `apps/web/src/styles.css` for the theme. Component docs: `beui.dev/r/{slug}.md`.
 - The brief: `github.com/Lomi-Labs/take-home-assignment`

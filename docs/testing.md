@@ -61,13 +61,13 @@ Open `http://localhost:8080`.
 
 | Do this | You should see |
 | --- | --- |
-| Open the page | Three documents. A headline that counts the values that need you. |
+| Open the page | Three document cards. A big headline that counts the values to check, and one progress bar for all of them. |
 | Click the invoice | Five values, each beside its quote. The selected quote is highlighted in the document text on the right. |
-| Press `A` on a value, or click Approve | The row goes quiet and the count drops at once. |
-| Click Correct on one value | A form opens inside the row. Saving needs a value; the note is optional. The LLM's value stays visible, struck through. |
-| Open the market report | Six rows. `median_household_income` says "No value" and gives a reason. |
+| Press `A` on a value, or click Approve | The card moves to Checked, the count rolls down and the bar grows, all at once. |
+| Click Correct on one value | A form opens inside the card. Saving needs a value; the note is optional. The LLM's value stays visible, struck through. |
+| Open the market report | Six rows. `median_household_income` says "Missing" and gives a reason. |
 | Click "Original PDF" | The PDF itself, in the browser's viewer. |
-| Approve all five invoice values, then "Upload new version" with `fixtures/documents/invoice-001.v2.pdf` | Status goes Queued, Extracting, Extracted by itself. Then "2 values need you": due date and total, each showing the version 1 value struck through. Three rows under "Carried over". |
+| Approve all five invoice values, then "Add new version" with `fixtures/documents/invoice-001.v2.pdf` | A burst of confetti on the fifth approve. After the upload, the status goes Queued, Extracting, Extracted by itself, with a page being read. Then "2 values to check": due date and total, each showing the version 1 value struck through. Three cards under "Carried over". |
 | Switch to v1 with the version switch | The five version 1 values and reviews, read-only. |
 | Upload any PDF with no text, or a file that is not a PDF | Not a PDF: an error under the upload panel. No text: the document shows Failed with "No text found in this PDF". |
 

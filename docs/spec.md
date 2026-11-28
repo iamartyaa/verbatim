@@ -21,7 +21,7 @@ The brief is at `github.com/Lomi-Labs/take-home-assignment`. Its `fixtures/` fol
 | Queue | BullMQ on Redis 7, used only as a doorbell |
 | LLM | Anthropic SDK, model from `ANTHROPIC_MODEL` (default `claude-opus-5-5`), structured output from a zod schema |
 | PDF text | unpdf (try it on all four fixtures before relying on it) |
-| Web | Vite, React, TanStack Query, React Router. Styles are `design/tokens.css` and `design/verbatim.css`. No CSS framework. |
+| Web | Vite, React, TanStack Query, React Router. Tailwind CSS 4 and Motion. Components copied from beUI, animated ones from Rare UI. The theme is `apps/web/src/styles.css`. |
 | Tests | Vitest |
 | Lint and format | Biome. `tsc --noEmit` for types. |
 
@@ -35,7 +35,6 @@ apps/worker     BullMQ consumer, the sweeper, the extraction steps.
 apps/web        The review screen.
 packages/core   Pure logic, no I/O: evidence check, carry-over rule, value checks, shared zod types, review-state and progress maths.
 packages/db     Prisma schema, migrations, client, seed, and the SQL for claim / finish / fail / sweep.
-design/         tokens.json, tokens.css, verbatim.css (from the design system)
 fixtures/       The brief's sample files, unchanged
 ```
 
@@ -182,13 +181,13 @@ Expected on the fixtures: after reviewing all five invoice values and uploading 
 
 ## 9. Web
 
-Build it from the design system: `claude.ai/artifact/1AJFMuETPZLJ8CUuUT3uUo` has the tokens, five components and both screens drawn with the fixtures. `.impeccable.md` has the design context. Use the class names in `design/verbatim.css` as they are; add to that file rather than writing new styles elsewhere.
+The look comes from lomilabs.ai (fonts, ink, the blue, the easing curve) on a light ground. `.impeccable.md` has the design context and `apps/web/src/styles.css` has the theme and the colour rule. Components are beUI; the animated tab pill, liquid button, spinner and wordmark are Rare UI.
 
-- **Document list** (`/`): headline counting pending values; one row per document with status chip, version, progress meter and one action (Review, Retry or Open); sorted by need. An upload panel under the top bar: type, file, button.
-- **Review** (`/documents/:id`): headline "N values need you"; "Needs you" region first, "Carried over" and reviewed below; each row is value, quote, state and actions; Correct opens a form inside the row; gaps show their reason; changed values show the previous value and review. Right side: the parsed text with the selected quote highlighted, and an Original PDF tab (an iframe on the file route). A version switch shows older versions read-only. Keys: J/K move, A approve, C correct.
+- **Document list** (`/`): headline counting pending values beside one progress bar for everything; one card per document with a small page that acts out its status, a status badge, version, progress bar and one action (Review, Retry or Open); sorted by need. An upload panel under the top bar: type, file, button.
+- **Review** (`/documents/:id`): headline "N values to check"; "To check" group first, "Carried over" and "Checked" below; each card is value, quote, state and actions; Correct opens a form inside the row; gaps show their reason; changed values show the previous value and review. Right side: the parsed text with the selected quote highlighted, and an Original PDF tab (an iframe on the file route). A version switch shows older versions read-only. Keys: J/K move, A approve, C correct.
 - Poll every 2 seconds while any document is `queued` or `extracting`; stop otherwise.
 - Approve updates the row at once and saves behind it.
-- No modals, no side-stripe borders, one primary button per view.
+- No modals, no side-stripe borders, one filled button per view. Motion says what changed (a count rolls, a bar grows, a card glides to its new group) and stops for people who ask for less motion.
 
 Money is stored as plain digits; show values as stored. The quote beside it carries the currency sign. (The drawings show a formatted amount; the stored form wins.)
 
