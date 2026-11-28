@@ -143,7 +143,7 @@ Small problems found, none of them blocking:
 
 ### Added after that run, 28 November 2026, evening
 
-None of this has run in Docker yet. It was built on a laptop with no Docker and checked there with unit tests (140: core 64, api 31, worker 22, web 20, db 3) and in a browser against the stand-in API, which runs this repo's own parse, check and carry-over code with the fake LLM.
+All of this has since run in Docker, with the real model: see [test-report.md](test-report.md). It was built on a laptop with no Docker and checked there with unit tests (140: core 64, api 31, worker 22, web 20, db 3) and in a browser against the stand-in API, which runs this repo's own parse, check and carry-over code with the fake LLM.
 
 - **The `other` upload type** (docs/spec.md section 7). Unit tests cover the open answer reader, the prompt, the worker's path and the fake model's open mode. The real model has not been asked an open question yet.
 - **Values added by hand**, `POST /documents/:id/values`. Unit tests cover the route's statuses and the carry-over rule. The database function `addValue` has no integration test yet.
