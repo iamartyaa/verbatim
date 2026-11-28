@@ -593,7 +593,7 @@ Stated plainly, so nobody has to find out by trying.
 
 Read from the code, with no test that runs it:
 
-- The default timings. Tests use short leases, so "about 100 seconds" at 90 and 10 is arithmetic, not a measurement.
+- The default timings, in the automated tests. They use short leases. Timed by hand on 28 November with the defaults (90 and 10), a killed worker's version was extracted 104 seconds after the kill; see [test-report.md](test-report.md).
 - The 75 second stop grace period. It is a Docker setting; no test restarts a worker in the middle of a long real call.
 - Stopping the real Redis container, uploading, and starting it again.
 - `FLUSHALL` while a worker is running and not restarted, including in the middle of an extraction.

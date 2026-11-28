@@ -125,12 +125,11 @@ An AI agent can run and check all of this from [AGENTS.md](AGENTS.md), which has
 
 ## Tested
 
-- **28 November 2026, evening, Windows 11 with Docker Desktop, `main` at `997857b`:** all 67 checks of `node scripts/e2e.mjs --real` pass, with the fake LLM and with the real one. They cover the seed, an instant upload, a failure and Retry, a made-up quote, reviews, carry-over, a killed worker, `docker compose restart`, a Redis `FLUSHALL`, a new version uploaded mid-extraction, no duplicate values, the `other` type, a value added by hand, and the integration tests.
-- **By hand with the real model (`claude-opus-5-5`), earlier that day at `53f8711`:** all 16 fields in `fixtures/expected-fields.json` come back, every value matches the PDF, and the one gap is `median_household_income`, which the report does not state. Every decoy is skipped. Invoice version 2 leaves exactly `due_date` and `total_amount` to check and carries 3 over.
-- **The screens by hand, in Docker, at 375, 800 and 1280 px, also at `53f8711`:** every row of the table in [docs/testing.md](docs/testing.md) step 3 works, including an upload through the dialog. The layout changes made after that (documents on the left, the footer, the add-a-value form) were checked in a browser against a stand-in API, not in Docker.
-- **Not yet run in Docker:** the five fixes that came after `997857b`: the last extracted version staying reviewable, the plain reason on a database error, the time limit on reading a PDF, the worker's 75 second stop grace, and the retry on clashing uploads. They have unit tests (144 in all), and the 12 database integration tests pass against a real local Postgres.
+- **28 November 2026, Windows 11 with Docker Desktop, `main` at `36d353e`:** all 67 checks of `node scripts/e2e.mjs --real` pass, with the fake LLM and with the real one. They cover the seed, an instant upload, a failure and Retry, a made-up quote, reviews, carry-over, a killed worker, `docker compose restart`, a Redis `FLUSHALL`, a new version uploaded mid-extraction, no duplicate values, the `other` type and a value added by hand. All 17 integration tests and all 144 unit tests pass.
+- **By hand with the real model (`claude-opus-5-5`):** all 16 fields in `fixtures/expected-fields.json` come back and match the PDFs; the one gap is `median_household_income`, which the report does not state. Invoice version 2 leaves exactly `due_date` and `total_amount` to check and carries 3 over. A killed worker's document, with the default settings, was extracted 104 seconds after the kill.
+- **Any machine:** a fresh clone starts with the PowerShell steps above. The host ports for Postgres and Redis are 15432 and 16379, after Windows refused 54320. The images build for arm64; a run on a real Mac is still to come.
 
-The full results are at the end of [docs/testing.md](docs/testing.md).
+The full report is [docs/test-report.md](docs/test-report.md).
 
 ## Layout
 

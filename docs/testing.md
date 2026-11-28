@@ -161,7 +161,7 @@ This was built on a laptop with no Docker and first checked there with unit test
 
 ### Added later the same evening, after the design was questioned
 
-These came after that run, so they have not run in Docker. Checked with 144 unit tests (worker 26) and 12 database integration tests against a real local Postgres.
+These came after that run. All of them have since run in Docker with the real model; see [test-report.md](test-report.md). They were first checked with 144 unit tests (worker 26) and 12 database integration tests against a real local Postgres.
 
 - **The last extracted version keeps taking reviews** while a newer upload is queued, extracting or failed. Before, one bad upload locked the whole document. Database integration test.
 - **A database error during the save** stores "Could not save the result to the database. Press Retry." and logs the real words. Worker unit test.
